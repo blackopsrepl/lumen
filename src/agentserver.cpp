@@ -174,6 +174,10 @@ QJsonObject AgentServer::dispatch(const QJsonObject& request) {
         if (command == QLatin1String("click")) {
             const QPointF point(request[QStringLiteral("x")].toDouble(),
                                 request[QStringLiteral("y")].toDouble());
+            // Which component will it land on? Resolved before the click: a
+            // menu the click opens must not shadow the target.
+            LumenCompositor::SurfaceHit surface;
+            const bool haveTarget = m_compositor->hitTest(name, point, &surface);
             if (!m_compositor->click(name, point)) {
                 const QSize size = m_compositor->frame(name).size();
                 response[QStringLiteral("error")] =
@@ -186,21 +190,65 @@ QJsonObject AgentServer::dispatch(const QJsonObject& request) {
                 return response;
             }
             if (!human) {
-                announce(name, QJsonObject{{QStringLiteral("kind"), QStringLiteral("click")},
-                                           {QStringLiteral("x"), point.x()},
-                                           {QStringLiteral("y"), point.y()}});
+                // The probe inside the hit process names the widget; the
+                // announcement carries its frame rectangle, so the viewer
+                // outlines the component, not just the point.
+                QJsonObject event{{QStringLiteral("kind"), QStringLiteral("click")},
+                                  {QStringLiteral("x"), point.x()},
+                                  {QStringLiteral("y"), point.y()}};
+                if (haveTarget) {
+                    const QJsonObject reply = ItemTree::placeTarget(
+                        ItemTree::askProbe(
+                            ItemTree::probeSocketPath(session->probeDir(), surface.pid),
+                            QJsonObject{{QStringLiteral("cmd"), QStringLiteral("itemAt")},
+                                        {QStringLiteral("x"), surface.local.x()},
+                                        {QStringLiteral("y"), surface.local.y()}}),
+                        m_compositor->placements(name));
+                    const QJsonObject target = reply.value(QStringLiteral("target")).toObject();
+                    if (reply.value(QStringLiteral("mapped")).toBool() && !target.isEmpty()) {
+                        event[QStringLiteral("rect")] = target.value(QStringLiteral("rect"));
+                        QString label = target.value(QStringLiteral("type")).toString();
+                        const QString targetName = target.value(QStringLiteral("name")).toString();
+                        if (!targetName.isEmpty()) {
+                            label += QLatin1Char(' ') + targetName;
+                        }
+                        event[QStringLiteral("target")] = label;
+                    }
+                }
+                announce(name, event);
             }
         } else if (!m_compositor->type(name, request[QStringLiteral("text")].toString())) {
             response[QStringLiteral("error")] =
                 QStringLiteral("session '%1' has no surface to type into").arg(name);
             return response;
         } else if (!human) {
-            // Typing is announced with where it landed: the rectangle of the
-            // surface holding keyboard focus, so the viewer can highlight the
-            // field rather than gesturing at the whole frame.
+            // Typing is announced with where it landed: the focused widget,
+            // from the probe inside the process that holds keyboard focus.
+            // The whole focused surface is the fallback when no probe answers.
             QJsonObject event{{QStringLiteral("kind"), QStringLiteral("type")},
                               {QStringLiteral("text"), request[QStringLiteral("text")].toString()}};
-            const QRect focus = m_compositor->focusRect(name);
+            QRect focus = m_compositor->focusRect(name);
+            const qint64 pid = m_compositor->focusPid(name);
+            if (pid > 0) {
+                const QJsonObject reply = ItemTree::placeTarget(
+                    ItemTree::askProbe(
+                        ItemTree::probeSocketPath(session->probeDir(), pid),
+                        QJsonObject{{QStringLiteral("cmd"), QStringLiteral("focus")}}),
+                    m_compositor->placements(name));
+                const QJsonObject target = reply.value(QStringLiteral("target")).toObject();
+                if (reply.value(QStringLiteral("mapped")).toBool() && !target.isEmpty()) {
+                    focus = QRect(target.value(QStringLiteral("rect")).toArray().at(0).toInt(),
+                                  target.value(QStringLiteral("rect")).toArray().at(1).toInt(),
+                                  target.value(QStringLiteral("rect")).toArray().at(2).toInt(),
+                                  target.value(QStringLiteral("rect")).toArray().at(3).toInt());
+                    QString label = target.value(QStringLiteral("type")).toString();
+                    const QString targetName = target.value(QStringLiteral("name")).toString();
+                    if (!targetName.isEmpty()) {
+                        label += QLatin1Char(' ') + targetName;
+                    }
+                    event[QStringLiteral("target")] = label;
+                }
+            }
             if (!focus.isNull()) {
                 event[QStringLiteral("rect")] =
                     QJsonArray{focus.x(), focus.y(), focus.width(), focus.height()};

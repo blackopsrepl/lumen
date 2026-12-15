@@ -38,6 +38,8 @@
 #include <QWidget>
 #include <QWindow>
 
+#include <functional>
+
 namespace {
 
 /// The properties worth reporting when an item has them: what a control shows
@@ -273,6 +275,181 @@ QJsonObject tree(bool all) {
                        {QStringLiteral("hidden"), hidden}};
 }
 
+/// One window of this process, described the way `tree()` names it: size and
+/// margins are what the daemon matches against a drawn surface, and the
+/// margins also place the content origin inside the buffer — the offset
+/// between the coordinates this file reports and the buffer's own pixels.
+QJsonObject describeWindow(QWindow* window) {
+    const QMargins margins = window->frameMargins();
+    return QJsonObject{{QStringLiteral("size"), QJsonArray{window->width(), window->height()}},
+                       {QStringLiteral("margins"), QJsonArray{margins.left(), margins.top(),
+                                                              margins.right(), margins.bottom()}}};
+}
+
+/// A compact answer for the action announcements: which item an action
+/// targeted, by type, name and content-coordinate rectangle. `name` prefers
+/// the accessible name — it is what a screen reader would say — and falls
+/// back to the visible text.
+QJsonObject describeTarget(const QString& type, const QString& id, const QString& objectName,
+                           const QString& accessible, const QString& text, const QRectF& rect) {
+    QJsonObject node{{QStringLiteral("type"), type}, {QStringLiteral("rect"), rectArray(rect)}};
+    if (!id.isEmpty()) {
+        node[QStringLiteral("id")] = id;
+    }
+    if (!objectName.isEmpty()) {
+        node[QStringLiteral("objectName")] = objectName;
+    }
+    const QString name = !accessible.isEmpty() ? accessible : text;
+    if (!name.isEmpty()) {
+        node[QStringLiteral("name")] = name;
+    }
+    return node;
+}
+
+/// The item of `window` that keyboard input is going to, in window
+/// coordinates — what `type` should highlight.
+QJsonObject focusInWindow(QWindow* window) {
+    const QString windowType = typeName(window);
+    if (auto* quick = qobject_cast<QQuickWindow*>(window)) {
+        QQuickItem* item = quick->activeFocusItem();
+        if (!item) {
+            return QJsonObject();
+        }
+        return describeTarget(typeName(item), qmlId(item), item->objectName(), QString(),
+                              properties(item).value(QStringLiteral("text")).toString(),
+                              item->mapRectToScene(QRectF(0, 0, item->width(), item->height())));
+    }
+    if (qobject_cast<QApplication*>(QCoreApplication::instance())) {
+        QWidget* widget = QApplication::focusWidget();
+        if (!widget || widget->windowHandle() != window) {
+            return QJsonObject();
+        }
+        QWidget* top = widget->window();
+        const QPoint origin = widget->mapTo(top, QPoint(0, 0));
+        return describeTarget(typeName(widget), QString(), widget->objectName(),
+                              widget->accessibleName(),
+                              properties(widget).value(QStringLiteral("text")).toString(),
+                              QRectF(origin, QSizeF(widget->width(), widget->height())));
+    }
+    Q_UNUSED(windowType)
+    return QJsonObject();
+}
+
+/// The deepest item whose window rectangle contains `contentPoint` — the
+/// component a click at that point landed on. Visible items only: an
+/// indicator on something not drawn would describe an action that did not
+/// happen where it appears to.
+QJsonObject hitInWindow(QWindow* window, const QPointF& contentPoint, bool* found) {
+    *found = false;
+    if (auto* quick = qobject_cast<QQuickWindow*>(window)) {
+        QQuickItem* content = quick->contentItem();
+        if (!content->isVisible()) {
+            return QJsonObject();
+        }
+        // Depth first: the deepest visible item containing the point wins.
+        std::function<QJsonObject(QQuickItem*, bool*)> walk = [&](QQuickItem* item,
+                                                                  bool* hit) -> QJsonObject {
+            const QRectF rect = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+            QJsonObject best;
+            *hit = false;
+            if (item->isVisible() && rect.contains(contentPoint)) {
+                best =
+                    describeTarget(typeName(item), qmlId(item), item->objectName(), QString(),
+                                   properties(item).value(QStringLiteral("text")).toString(), rect);
+                *hit = true;
+            }
+            for (QQuickItem* child : item->childItems()) {
+                bool childHit = false;
+                const QJsonObject sub = walk(child, &childHit);
+                if (childHit) {
+                    best = sub;
+                    *hit = true;
+                }
+            }
+            return best;
+        };
+        bool hit = false;
+        const QJsonObject result = walk(content, &hit);
+        *found = hit;
+        return result;
+    }
+    if (qobject_cast<QApplication*>(QCoreApplication::instance())) {
+        QWidget* top = nullptr;
+        for (QWidget* widget : QApplication::topLevelWidgets()) {
+            if (widget->windowHandle() == window && widget->isVisible()) {
+                top = widget;
+                break;
+            }
+        }
+        if (!top) {
+            return QJsonObject();
+        }
+        std::function<QJsonObject(QWidget*, bool*)> walk = [&](QWidget* widget,
+                                                               bool* hit) -> QJsonObject {
+            const QPoint origin = widget->mapTo(top, QPoint(0, 0));
+            const QRect rect(origin, QSize(widget->width(), widget->height()));
+            QJsonObject best;
+            *hit = false;
+            if (widget->isVisible() && rect.contains(contentPoint.toPoint())) {
+                best = describeTarget(typeName(widget), QString(), widget->objectName(),
+                                      widget->accessibleName(),
+                                      properties(widget).value(QStringLiteral("text")).toString(),
+                                      QRectF(origin, QSizeF(widget->width(), widget->height())));
+                *hit = true;
+            }
+            for (QObject* object : widget->children()) {
+                auto* child = qobject_cast<QWidget*>(object);
+                if (!child || child->isWindow()) {
+                    continue;
+                }
+                bool childHit = false;
+                const QJsonObject sub = walk(child, &childHit);
+                if (childHit) {
+                    best = sub;
+                    *hit = true;
+                }
+            }
+            return best;
+        };
+        bool hit = false;
+        const QJsonObject result = walk(top, &hit);
+        *found = hit;
+        return result;
+    }
+    return QJsonObject();
+}
+
+/// Answer `focus` and `itemAt`: the same per-process view as `tree()`,
+/// narrowed to the one item an action is about. `bufferPoint` is where the
+/// click landed in the surface's own pixels; the content origin — the
+/// decoration margins' top-left — is what turns it into window coordinates.
+QJsonObject target(const QString& command, const QPointF& bufferPoint) {
+    for (QWindow* window : QGuiApplication::topLevelWindows()) {
+        if (!window->isVisible()) {
+            continue;
+        }
+        QJsonObject item;
+        if (command == QLatin1String("focus")) {
+            item = focusInWindow(window);
+        } else {
+            const QMargins margins = window->frameMargins();
+            const QPointF contentPoint = bufferPoint - QPointF(margins.left(), margins.top());
+            bool found = false;
+            item = hitInWindow(window, contentPoint, &found);
+            if (!found) {
+                continue;
+            }
+        }
+        if (item.isEmpty()) {
+            continue;
+        }
+        return QJsonObject{{QStringLiteral("pid"), QCoreApplication::applicationPid()},
+                           {QStringLiteral("window"), describeWindow(window)},
+                           {QStringLiteral("target"), item}};
+    }
+    return QJsonObject();
+}
+
 class Probe : public QObject {
   public:
     explicit Probe(const QString& path) : m_path(path) {
@@ -305,8 +482,15 @@ class Probe : public QObject {
             const QJsonObject request = QJsonDocument::fromJson(buffer->left(newline)).object();
             buffer->clear();
             QJsonObject reply;
-            if (request[QStringLiteral("cmd")].toString() == QLatin1String("tree")) {
+            const QString command = request[QStringLiteral("cmd")].toString();
+            if (command == QLatin1String("tree")) {
                 reply = tree(request[QStringLiteral("all")].toBool());
+            } else if (command == QLatin1String("focus")) {
+                reply = target(QStringLiteral("focus"), QPointF());
+            } else if (command == QLatin1String("itemAt")) {
+                reply = target(QStringLiteral("itemAt"),
+                               QPointF(request[QStringLiteral("x")].toDouble(),
+                                       request[QStringLiteral("y")].toDouble()));
             } else {
                 reply[QStringLiteral("error")] = QStringLiteral("unknown probe request");
             }

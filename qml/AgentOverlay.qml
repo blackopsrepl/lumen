@@ -59,7 +59,10 @@ Item {
                 frameRectY: entry.rect ? entry.rect[1] : 0,
                 frameRectW: entry.rect ? entry.rect[2] : 0,
                 frameRectH: entry.rect ? entry.rect[3] : 0,
-                ghostText: entry.text !== undefined ? entry.text : ""
+                // The label rides with the marker: what was typed, or the
+                // component a click landed on.
+                ghostText: entry.text !== undefined ? entry.text
+                         : entry.target !== undefined ? entry.target : ""
             })
             live[serial] = item
         }
@@ -109,6 +112,28 @@ Item {
             width: 1
             height: 1
 
+            // The component the click landed on, outlined — this is the same
+            // rectangle the tree reports for that widget, moved into frame
+            // coordinates by the daemon. Without it a click names a point;
+            // with it, the interface element itself.
+            Rectangle {
+                visible: clickRoot.frameRectW > 0 && clickRoot.frameRectH > 0
+                x: clickRoot.frameRectX * sessionCanvas.scale - clickRoot.x
+                y: clickRoot.frameRectY * sessionCanvas.scale - clickRoot.y
+                width: clickRoot.frameRectW * sessionCanvas.scale
+                height: clickRoot.frameRectH * sessionCanvas.scale
+                radius: 5
+                color: Qt.alpha(Theme.accent, 0.07)
+                border.color: Qt.alpha(Theme.accent, 0.8)
+                border.width: 2
+
+                SequentialAnimation on opacity {
+                    loops: 1
+                    NumberAnimation { from: 1; to: 1; duration: 1300 }
+                    NumberAnimation { from: 1; to: 0; duration: 400 }
+                }
+            }
+
             // Ripple: expands past the square and dies.
             Rectangle {
                 anchors.centerIn: parent
@@ -150,6 +175,37 @@ Item {
                     anchors.centerIn: parent
                     width: 6; height: 6; radius: 3
                     color: Theme.accent
+                }
+            }
+
+            // What the click landed on, named. Small, beside the marker, gone
+            // with it — the outline shows the extent, this names it.
+            Rectangle {
+                id: targetLabel
+                x: Math.min(18, frameLayer.width - clickRoot.x - width - 4)
+                y: 20
+                width: targetText.width + 12
+                height: targetText.height + 6
+                radius: 4
+                color: Qt.alpha(Theme.panel, 0.92)
+                border.color: Theme.line
+                border.width: 1
+                visible: clickRoot.ghostText !== ""
+
+                Text {
+                    id: targetText
+                    anchors.centerIn: parent
+                    text: clickRoot.ghostText
+                    color: Theme.accent
+                    elide: Text.ElideRight
+                    font.family: Theme.fontMono
+                    font.pixelSize: Theme.fontSizeSmall
+                }
+
+                SequentialAnimation on opacity {
+                    loops: 1
+                    NumberAnimation { from: 1; to: 1; duration: 1300 }
+                    NumberAnimation { from: 1; to: 0; duration: 400 }
                 }
             }
 

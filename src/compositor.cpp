@@ -508,6 +508,36 @@ QImage LumenCompositor::frame(const QString& session) {
     return canvas;
 }
 
+bool LumenCompositor::hitTest(const QString& session, const QPointF& point,
+                              SurfaceHit* result) const {
+    QPointF local;
+    const Entry* entry = hit(session, point, &local);
+    if (!entry) {
+        return false;
+    }
+    QWaylandClient* client = entry->surface ? entry->surface->client() : nullptr;
+    if (!client) {
+        return false;
+    }
+    result->pid = client->processId();
+    result->local = local;
+    return true;
+}
+
+qint64 LumenCompositor::focusPid(const QString& session) const {
+    QWaylandSurface* surface = m_focus.value(session);
+    const Entry* entry = surface ? entryFor(surface) : nullptr;
+    if (!entry) {
+        const QWaylandView* view = viewFor(session);
+        entry = view ? entryFor(view->surface()) : nullptr;
+    }
+    if (!entry || !entry->surface) {
+        return 0;
+    }
+    QWaylandClient* client = entry->surface->client();
+    return client ? client->processId() : 0;
+}
+
 bool LumenCompositor::click(const QString& session, const QPointF& point) {
     QWaylandSeat* seat = this->seat();
     if (!seat) {

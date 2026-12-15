@@ -92,6 +92,19 @@ class LumenCompositor : public QObject {
     /// Every drawn surface of `session`, bottom first.
     QList<Placement> placements(const QString& session) const;
 
+    /// The topmost drawn surface under a frame point: which process owns it
+    /// and where the point sits in its buffer. What targeting an action at a
+    /// specific widget needs before the probe inside that process is asked.
+    struct SurfaceHit {
+        qint64 pid = 0;
+        QPointF local;
+    };
+    bool hitTest(const QString& session, const QPointF& point, SurfaceHit* hit) const;
+
+    /// The process that would receive the session's keyboard input — the one
+    /// whose probe knows the focused widget. 0 when nothing would.
+    qint64 focusPid(const QString& session) const;
+
     /// Deliver a click at a point in the session's frame coordinates.
     ///
     /// This is the single input path: the daemon's viewer calls it for a human

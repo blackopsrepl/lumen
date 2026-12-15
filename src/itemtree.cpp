@@ -9,24 +9,9 @@
 namespace {
 
 QJsonObject ask(const QString& path, bool all, int timeoutMs) {
-    QLocalSocket socket;
-    socket.connectToServer(path);
-    if (!socket.waitForConnected(timeoutMs)) {
-        return QJsonObject();
-    }
     const QJsonObject request{{QStringLiteral("cmd"), QStringLiteral("tree")},
                               {QStringLiteral("all"), all}};
-    socket.write(QJsonDocument(request).toJson(QJsonDocument::Compact) + "\n");
-    socket.flush();
-    QByteArray reply;
-    const QDeadlineTimer deadline(timeoutMs);
-    while (!reply.contains('\n')) {
-        if (deadline.hasExpired() || !socket.waitForReadyRead(int(deadline.remainingTime()))) {
-            return QJsonObject();
-        }
-        reply += socket.readAll();
-    }
-    return QJsonDocument::fromJson(reply.left(reply.indexOf('\n'))).object();
+    return ItemTree::askProbe(path, request, timeoutMs);
 }
 
 QJsonObject translated(QJsonObject node, int dx, int dy) {
@@ -193,4 +178,76 @@ QJsonObject ItemTree::place(const QList<QJsonObject>& processes,
         }
     }
     return QJsonObject{{QStringLiteral("windows"), windows}, {QStringLiteral("hidden"), hidden}};
+}
+
+QJsonObject ItemTree::askProbe(const QString& socketPath, const QJsonObject& request,
+                               int timeoutMs) {
+    QLocalSocket socket;
+    socket.connectToServer(socketPath);
+    if (!socket.waitForConnected(timeoutMs)) {
+        return QJsonObject();
+    }
+    socket.write(QJsonDocument(request).toJson(QJsonDocument::Compact) + "\n");
+    socket.flush();
+    QByteArray reply;
+    const QDeadlineTimer deadline(timeoutMs);
+    while (!reply.contains('\n')) {
+        if (deadline.hasExpired() || !socket.waitForReadyRead(int(deadline.remainingTime()))) {
+            return QJsonObject();
+        }
+        reply += socket.readAll();
+    }
+    return QJsonDocument::fromJson(reply.left(reply.indexOf('\n'))).object();
+}
+
+QString ItemTree::probeSocketPath(const QString& probeDir, qint64 pid) {
+    return probeDir + QStringLiteral("/lumen-probe-%1.sock").arg(pid);
+}
+
+QJsonObject ItemTree::placeTarget(const QJsonObject& reply,
+                                  const QList<LumenCompositor::Placement>& placements) {
+    QJsonObject result = reply;
+    const qint64 pid = reply.value(QStringLiteral("pid")).toInteger();
+    const QJsonObject window = reply.value(QStringLiteral("window")).toObject();
+    const QJsonArray size = window.value(QStringLiteral("size")).toArray();
+    const QJsonArray margins = window.value(QStringLiteral("margins")).toArray();
+    if (size.size() != 2 || margins.size() != 4) {
+        result[QStringLiteral("mapped")] = false;
+        return result;
+    }
+    const int width = size.at(0).toInt();
+    const int height = size.at(1).toInt();
+    const int left = margins.at(0).toInt();
+    const int top = margins.at(1).toInt();
+    const QSize decorated(width + left + margins.at(2).toInt(),
+                          height + top + margins.at(3).toInt());
+    QPoint content;
+    bool mapped = false;
+    for (const LumenCompositor::Placement& placement : placements) {
+        if (placement.pid != pid) {
+            continue;
+        }
+        if (placement.size == decorated) {
+            content = placement.origin + QPoint(left, top);
+            mapped = true;
+            break;
+        }
+        if (placement.size == QSize(width, height)) {
+            content = placement.origin;
+            mapped = true;
+            break;
+        }
+    }
+    result[QStringLiteral("mapped")] = mapped;
+    if (mapped) {
+        QJsonObject target = result.value(QStringLiteral("target")).toObject();
+        const QJsonArray rect = target.value(QStringLiteral("rect")).toArray();
+        if (rect.size() == 4) {
+            target[QStringLiteral("rect")] =
+                QJsonArray{rect.at(0).toInt() + content.x(), rect.at(1).toInt() + content.y(),
+                           rect.at(2).toInt(), rect.at(3).toInt()};
+            result[QStringLiteral("target")] = target;
+        }
+    }
+    return result;
 }

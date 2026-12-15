@@ -37,4 +37,19 @@ QJsonObject place(const QList<QJsonObject>& processes,
 /// that window's origin. Returns how many windows were translated.
 int translateAccessibility(QJsonObject* tree, const QJsonObject& placed);
 
+/// Ask one probe socket a single request and return its reply. Empty when it
+/// does not answer within `timeoutMs` — a probe query made while announcing
+/// an action must never stall that action's reply.
+QJsonObject askProbe(const QString& socketPath, const QJsonObject& request, int timeoutMs = 400);
+
+/// The socket path of the probe inside the process `pid`, under `probeDir`.
+QString probeSocketPath(const QString& probeDir, qint64 pid);
+
+/// Move an action-target reply — a probe's `focus` or `itemAt` answer, with
+/// `target.rect` in window coordinates — onto the session's frame, matching
+/// its window to a placement by pid and size exactly as `place()` does. The
+/// reply gains `mapped` and, when mapped, a frame-coordinate `rect`.
+QJsonObject placeTarget(const QJsonObject& reply,
+                        const QList<LumenCompositor::Placement>& placements);
+
 } // namespace ItemTree

@@ -218,6 +218,12 @@ void TestAgentFrame::agent_actions_are_streamed_as_activity_events() {
     QCOMPARE(event[QStringLiteral("x")].toDouble(), 120.0);
     QCOMPARE(event[QStringLiteral("y")].toDouble(), 90.0);
     QCOMPARE(event[QStringLiteral("session")].toString(), QStringLiteral("events"));
+    // The probe inside the client names the widget under the point, in frame
+    // coordinates: the overlay can outline the component, not just the point.
+    const QJsonArray clickRect = event[QStringLiteral("rect")].toArray();
+    QCOMPARE(clickRect.size(), 4);
+    QVERIFY(clickRect.at(2).toDouble() > 0 && clickRect.at(3).toDouble() > 0);
+    QVERIFY(!event[QStringLiteral("target")].toString().isEmpty());
 
     // Typed text: announced with the text and where it landed.
     QCOMPARE(runCli(socket,
@@ -230,6 +236,9 @@ void TestAgentFrame::agent_actions_are_streamed_as_activity_events() {
     const QJsonArray rect = event[QStringLiteral("rect")].toArray();
     QCOMPARE(rect.size(), 4);
     QVERIFY(rect.at(2).toDouble() > 0 && rect.at(3).toDouble() > 0);
+    // The focused widget, not the whole surface: the focused item is the
+    // fixture's key sink, not its window.
+    QVERIFY(!event[QStringLiteral("target")].toString().isEmpty());
 
     // A read of the tree: an inspect event.
     QVERIFY2(runCli(socket, {QStringLiteral("tree"), QStringLiteral("events")}, &out, &err) == 0,
