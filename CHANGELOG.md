@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file. See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.20.0](https://github.com/blackopsrepl/lumen/compare/v0.19.0...v0.20.0) (2026-12-15)
+
+
+### Features
+
+* **viewer:** draw the agent's actions over the session as they happen ([8b711a8](https://github.com/blackopsrepl/lumen/commit/8b711a85408a4e02719ca35e11a42ce225dd1bac))
+* **viewer:** outline the specific component an agent action lands on ([ee4985d](https://github.com/blackopsrepl/lumen/commit/ee4985df234471e1976641e82d3c177f6ca1dcf8))
+
+
 ## [0.19.0](https://github.com/blackopsrepl/lumen/compare/v0.18.0...v0.19.0) (2026-12-15)
 
 
