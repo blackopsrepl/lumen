@@ -316,8 +316,11 @@ void DaemonClient::addNote(const QString& session, const QString& comment, int x
     // `QImage::copy` is not invokable.
     QByteArray png;
     if (w > 0 && h > 0 && !m_frame.isNull()) {
-        // Clamp to the frame: a selection that runs past the edge would
-        // otherwise produce an empty or malformed crop.
+        // The crop comes from m_frame — the daemon's raw session frame — never
+        // from anything this window paints. The agent activity overlay lives
+        // only in the QML scene above the frame image, so a note taken while
+        // indicators are on screen still carries clean session pixels; the
+        // overlay must never reach a screenshot, here or in `lumen-cli frame`.
         const QRect region = QRect(x, y, w, h).intersected(QRect(QPoint(0, 0), m_frame.size()));
         if (region.width() > 0 && region.height() > 0) {
             QBuffer buffer(&png);

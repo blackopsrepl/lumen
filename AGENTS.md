@@ -90,6 +90,10 @@ Two traps when working on the Forgejo runner specifically:
   delivered; the agent socket and the viewer's human input both call it, so the
   two cannot diverge. Input that lands nowhere is an `error` reply (CLI exit 1),
   never `ok: false` on exit 0.
+- **Overlays never reach the pixels.** The viewer's agent activity overlay is
+  QML painted above the frame image and exists nowhere else. Note crops cut from
+  `DaemonClient::m_frame` and every `lumen-cli frame` are raw session pixels —
+  what the agent verifies and what a note carries must stay free of indicators.
 - **`QWaylandView`, not `QWaylandQuickItem`.** A view is a plain `QObject`;
   frames come from overriding the real virtual `QWaylandView::bufferCommitted`,
   not from a scene-graph item. A Quick item would need a live Quick scene, which
