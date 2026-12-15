@@ -12,6 +12,7 @@
 #include "compositor.h"
 #include "config.h"
 #include "feedbackstore.h"
+#include "framestream.h"
 #include "itemtree.h"
 #include "sessionmanager.h"
 
@@ -22,6 +23,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocalSocket>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QTemporaryDir>
@@ -48,6 +50,7 @@ class TestAgentFrame : public QObject {
 
     void frame_writes_the_sessions_composited_frame();
     void windows_are_placed_by_pid_and_decorated_size();
+    void agent_actions_are_streamed_as_activity_events();
 
   private:
     /// Run `lumen-cli` against `socket` without blocking the event loop the
@@ -55,6 +58,14 @@ class TestAgentFrame : public QObject {
     static int runCli(const QString& socket, const QStringList& arguments, QByteArray* out,
                       QByteArray* err);
     static bool waitUntil(const std::function<bool()>& done, int ms);
+    /// Read one framed message from `viewer` — a type byte, a big-endian
+    /// length, then the payload — waiting at most `ms`. Returns the type, and
+    /// the payload in `payload`; false when nothing complete arrived in time.
+    static bool readMessage(QLocalSocket* viewer, QByteArray* buffer, int ms, quint8* type,
+                            QByteArray* payload);
+    /// Read frames until an activity event arrives or `ms` elapse. The stream
+    /// carries both, and the frames never stop while a session is live.
+    static bool nextEvent(QLocalSocket* viewer, QByteArray* buffer, int ms, QJsonObject* event);
     static QRect rectOf(const QJsonObject& node) {
         const QJsonArray rect = node[QStringLiteral("rect")].toArray();
         return QRect(rect.at(0).toInt(), rect.at(1).toInt(), rect.at(2).toInt(),
@@ -102,6 +113,177 @@ int TestAgentFrame::runCli(const QString& socket, const QStringList& arguments, 
     *out = cli.readAllStandardOutput();
     *err = cli.readAllStandardError();
     return cli.exitStatus() == QProcess::NormalExit ? cli.exitCode() : -1;
+}
+
+bool TestAgentFrame::readMessage(QLocalSocket* viewer, QByteArray* buffer, int ms, quint8* type,
+                                 QByteArray* payload) {
+    QElapsedTimer deadline;
+    deadline.start();
+    while (deadline.elapsed() < ms) {
+        *buffer += viewer->readAll();
+        if (buffer->size() >= 5) {
+            const quint8 messageType = quint8((*buffer)[0]);
+            const quint32 length = (quint8((*buffer)[1]) << 24) | (quint8((*buffer)[2]) << 16) |
+                                   (quint8((*buffer)[3]) << 8) | quint8((*buffer)[4]);
+            if (buffer->size() >= int(5 + length)) {
+                *type = messageType;
+                *payload = buffer->mid(5, length);
+                buffer->remove(0, 5 + length);
+                return true;
+            }
+        }
+        // The in-process daemon writes on the event loop this test must keep
+        // spinning — the same reason the CLI runs through QProcess.
+        QTest::qWait(20);
+    }
+    return false;
+}
+
+bool TestAgentFrame::nextEvent(QLocalSocket* viewer, QByteArray* buffer, int ms,
+                               QJsonObject* event) {
+    QElapsedTimer deadline;
+    deadline.start();
+    while (deadline.elapsed() < ms) {
+        quint8 type = 0;
+        QByteArray payload;
+        if (!readMessage(viewer, buffer, ms - int(deadline.elapsed()), &type, &payload)) {
+            return false;
+        }
+        if (type == FrameStream::TypeEvent) {
+            *event = QJsonDocument::fromJson(payload).object();
+            return true;
+        }
+        // QCOMPARE expands to a bare `return` on failure, which cannot live in
+        // a function that returns bool — so the assertion runs in a void
+        // context and the scan continues only when it passed.
+        const auto expectFrame = [&type]() { QCOMPARE(type, FrameStream::TypeFrame); };
+        expectFrame();
+    }
+    return false;
+}
+
+// Every action an agent takes is visible to the human: a click, typed text and
+// a read of the tree or the frame each arrive on the stream socket the viewer
+// is already watching, framed beside the frames, carrying where it happened.
+// Input the viewer itself sends is marked as the human's and announced never —
+// the overlay is a view of the agent, not of the person driving.
+void TestAgentFrame::agent_actions_are_streamed_as_activity_events() {
+    LumenCompositor compositor;
+    QVERIFY(compositor.start(SessionManager::socketName()));
+    Config config;
+    SessionManager sessions(&config, &compositor);
+    FeedbackStore feedback(m_root.filePath(QStringLiteral("feedback.db")));
+    AgentServer server(&sessions, &feedback, &compositor);
+    const QString socket = m_root.filePath(QStringLiteral("agent.sock"));
+    QVERIFY(server.listen(socket));
+    FrameStream frames(&compositor);
+    const QString streamPath = m_root.filePath(QStringLiteral("stream.sock"));
+    QVERIFY(frames.listen(streamPath));
+    QObject::connect(&server, &AgentServer::activity, &frames,
+                     [&frames](const QString& session, const QJsonObject& event) {
+                         frames.publishEvent(session, event);
+                     });
+
+    const QString app = QCoreApplication::applicationDirPath();
+    QString error;
+    QVERIFY2(!sessions
+                  .create(QStringLiteral("events"),
+                          QStringLiteral("%1/qt_fixture %1/../tests/fixtures/fixture.qml").arg(app),
+                          true, QStringLiteral("test"), &error)
+                  .isEmpty(),
+             qPrintable(error));
+    QVERIFY(
+        waitUntil([&]() { return !compositor.frame(QStringLiteral("events")).isNull(); }, 10000));
+
+    QLocalSocket viewer;
+    QByteArray streamBuffer;
+    viewer.connectToServer(streamPath);
+    QVERIFY(viewer.waitForConnected(3000));
+    viewer.write(QJsonDocument(QJsonObject{{QStringLiteral("session"), QStringLiteral("events")}})
+                     .toJson(QJsonDocument::Compact) +
+                 "\n");
+    viewer.flush();
+
+    // A click: announced with the point it landed on.
+    QByteArray out;
+    QByteArray err;
+    QCOMPARE(runCli(socket,
+                    {QStringLiteral("click"), QStringLiteral("events"), QStringLiteral("120"),
+                     QStringLiteral("90")},
+                    &out, &err),
+             0);
+    QJsonObject event;
+    QVERIFY(nextEvent(&viewer, &streamBuffer, 5000, &event));
+    QCOMPARE(event[QStringLiteral("kind")].toString(), QStringLiteral("click"));
+    QCOMPARE(event[QStringLiteral("x")].toDouble(), 120.0);
+    QCOMPARE(event[QStringLiteral("y")].toDouble(), 90.0);
+    QCOMPARE(event[QStringLiteral("session")].toString(), QStringLiteral("events"));
+
+    // Typed text: announced with the text and where it landed.
+    QCOMPARE(runCli(socket,
+                    {QStringLiteral("type"), QStringLiteral("events"), QStringLiteral("hi")}, &out,
+                    &err),
+             0);
+    QVERIFY(nextEvent(&viewer, &streamBuffer, 5000, &event));
+    QCOMPARE(event[QStringLiteral("kind")].toString(), QStringLiteral("type"));
+    QCOMPARE(event[QStringLiteral("text")].toString(), QStringLiteral("hi"));
+    const QJsonArray rect = event[QStringLiteral("rect")].toArray();
+    QCOMPARE(rect.size(), 4);
+    QVERIFY(rect.at(2).toDouble() > 0 && rect.at(3).toDouble() > 0);
+
+    // A read of the tree: an inspect event.
+    QVERIFY2(runCli(socket, {QStringLiteral("tree"), QStringLiteral("events")}, &out, &err) == 0,
+             err.constData());
+    QVERIFY(nextEvent(&viewer, &streamBuffer, 5000, &event));
+    QCOMPARE(event[QStringLiteral("kind")].toString(), QStringLiteral("inspect"));
+    QCOMPARE(event[QStringLiteral("what")].toString(), QStringLiteral("tree"));
+
+    // A read of the frame: an inspect event too.
+    QVERIFY2(runCli(socket,
+                    {QStringLiteral("frame"), QStringLiteral("events"),
+                     m_root.filePath(QStringLiteral("events.png"))},
+                    &out, &err) == 0,
+             err.constData());
+    QVERIFY(nextEvent(&viewer, &streamBuffer, 5000, &event));
+    QCOMPARE(event[QStringLiteral("what")].toString(), QStringLiteral("frame"));
+
+    // The viewer's own click is marked as the human's, and no event is born.
+    {
+        QLocalSocket control;
+        control.connectToServer(socket);
+        QVERIFY(control.waitForConnected(3000));
+        control.write(
+            QJsonDocument(QJsonObject{{QStringLiteral("cmd"), QStringLiteral("click")},
+                                      {QStringLiteral("name"), QStringLiteral("events")},
+                                      {QStringLiteral("source"), QStringLiteral("viewer")},
+                                      {QStringLiteral("x"), 60},
+                                      {QStringLiteral("y"), 40}})
+                .toJson(QJsonDocument::Compact) +
+            "\n");
+        control.flush();
+        control.waitForBytesWritten(1000);
+        // The reply confirms the click landed; what must not follow is an
+        // event for it. Frames arriving during this window are expected and
+        // skipped; anything typed as an event is a failure.
+        QElapsedTimer quiet;
+        quiet.start();
+        bool sawReply = false;
+        while (quiet.elapsed() < 800) {
+            const QByteArray data = control.readAll();
+            if (!data.isEmpty()) {
+                sawReply = true;
+            }
+            quint8 type = 0;
+            QByteArray payload;
+            while (readMessage(&viewer, &streamBuffer, 60, &type, &payload)) {
+                QCOMPARE(type, FrameStream::TypeFrame);
+            }
+            QTest::qWait(20);
+        }
+        QVERIFY(sawReply);
+    }
+
+    sessions.stopAll();
 }
 
 void TestAgentFrame::frame_writes_the_sessions_composited_frame() {

@@ -5,7 +5,6 @@
 #include <QBuffer>
 #include <QImage>
 #include <QJsonDocument>
-#include <QJsonObject>
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QTimer>
@@ -68,6 +67,20 @@ void FrameStream::subscribe(QLocalSocket* viewer, const QString& session) {
     m_lastSession.insert(viewer, QString());
 }
 
+void FrameStream::publishEvent(const QString& session, const QJsonObject& event) {
+    // The session the event belongs to travels with it: the viewer may switch
+    // subjects faster than events arrive, and an event for the session it just
+    // left must never render under the new one.
+    QJsonObject stamped = event;
+    stamped[QStringLiteral("session")] = session;
+    const QByteArray payload = QJsonDocument(stamped).toJson(QJsonDocument::Compact);
+    for (auto it = m_subscriptions.constBegin(); it != m_subscriptions.constEnd(); ++it) {
+        if (it.value() == session && it.key()->state() == QLocalSocket::ConnectedState) {
+            send(it.key(), TypeEvent, payload);
+        }
+    }
+}
+
 void FrameStream::pump() {
     if (m_subscriptions.isEmpty()) {
         return;
@@ -86,16 +99,21 @@ void FrameStream::pump() {
         QBuffer buffer(&jpeg);
         buffer.open(QIODevice::WriteOnly);
         frame.save(&buffer, "JPEG", kQuality);
-
-        // A frame is length-prefixed with a 4-byte big-endian size, so the
-        // viewer can find frame boundaries on a byte stream.
-        const quint32 length = jpeg.size();
-        QByteArray header;
-        header.append(char((length >> 24) & 0xFF));
-        header.append(char((length >> 16) & 0xFF));
-        header.append(char((length >> 8) & 0xFF));
-        header.append(char(length & 0xFF));
-        viewer->write(header + jpeg);
-        viewer->flush();
+        send(viewer, TypeFrame, jpeg);
     }
+}
+
+void FrameStream::send(QLocalSocket* viewer, quint8 type, const QByteArray& payload) {
+    // One type byte, then a four-byte big-endian size, then the payload — so
+    // the viewer can find message boundaries on a byte stream and tell a frame
+    // from an activity event.
+    QByteArray header;
+    header.append(char(type));
+    const quint32 length = payload.size();
+    header.append(char((length >> 24) & 0xFF));
+    header.append(char((length >> 16) & 0xFF));
+    header.append(char((length >> 8) & 0xFF));
+    header.append(char(length & 0xFF));
+    viewer->write(header + payload);
+    viewer->flush();
 }

@@ -302,6 +302,16 @@ ApplicationWindow {
                     onKeyTyped: (text) => daemon.type(text)
                 }
 
+                // What the agent is doing, over the session it is doing it to.
+                // Beside the canvas, under the annotation layer: the human's own
+                // gesture stays on top of the agent's trail.
+                AgentOverlay {
+                    anchors.fill: parent
+                    sessionCanvas: canvas
+                    activity: daemon.activity
+                    activeName: window.activeName
+                }
+
                 // The annotation layer and the note composer. A drawn region is
                 // cropped out of the frame the human was looking at, so the note
                 // still shows what they meant after the session has moved on.

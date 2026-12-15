@@ -546,6 +546,21 @@ bool LumenCompositor::click(const QString& session, const QPointF& point) {
     return true;
 }
 
+QRect LumenCompositor::focusRect(const QString& session) const {
+    // The surface `type()` would deliver to: the session's focused surface if
+    // it is still tracked, otherwise the topmost view.
+    QWaylandSurface* surface = m_focus.value(session);
+    const Entry* entry = surface ? entryFor(surface) : nullptr;
+    if (!entry) {
+        const QWaylandView* view = viewFor(session);
+        entry = view ? entryFor(view->surface()) : nullptr;
+    }
+    if (!entry) {
+        return QRect();
+    }
+    return QRect(positionOf(entry), asSessionView(entry->view)->size());
+}
+
 bool LumenCompositor::type(const QString& session, const QString& text) {
     QWaylandSeat* seat = this->seat();
     QWaylandSurface* surface = m_focus.value(session);

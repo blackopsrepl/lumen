@@ -28,6 +28,13 @@ class DaemonClient : public QObject {
     /// frame is served by the image provider. The token must change or QML will
     /// serve the first frame from cache and the view will freeze.
     Q_PROPERTY(QString frameUrl READ frameUrl NOTIFY frameChanged)
+    /// What the agent has recently done in the active session, oldest first.
+    ///
+    /// Each entry is a map with `kind` (`click`, `type`, `inspect`), the action's
+    /// geometry in frame pixels, and for `type` the text itself. The daemon
+    /// streams these beside the frames; entries age out here after a couple of
+    /// seconds, which is what makes the overlay animate rather than accumulate.
+    Q_PROPERTY(QVariantList activity READ activity NOTIFY activityChanged)
 
   public:
     explicit DaemonClient(QObject* parent = nullptr);
@@ -40,6 +47,7 @@ class DaemonClient : public QObject {
     Q_INVOKABLE void setActiveName(const QString& name);
     QImage frame() const { return m_frame; }
     QString frameUrl() const { return m_frameUrl; }
+    QVariantList activity() const { return m_activity; }
 
     /// Reconnect and refresh the session list.
     Q_INVOKABLE void refresh();
@@ -80,12 +88,17 @@ class DaemonClient : public QObject {
     void frameChanged();
     /// A session's pending notes changed.
     void notesChanged(const QString& session);
+    /// The agent's recent activity changed (an event arrived or one aged out).
+    void activityChanged();
 
   private:
     void send(const QByteArray& request);
     void handleResponse(const QJsonObject& response);
     void subscribe(const QString& session);
     void onStreamData();
+    void handleEvent(const QJsonObject& event);
+    /// Drop activity entries older than the overlay's lifetime.
+    void pruneActivity();
     static QString controlSocketPath();
     static QString streamSocketPath();
 
@@ -99,6 +112,14 @@ class DaemonClient : public QObject {
     /// Increments per frame so each one gets a distinct URL.
     quint64 m_frameSerial = 0;
     QByteArray m_streamBuffer;
+    /// The agent's recent actions in the active session, with arrival times.
+    QVariantList m_activity;
+    /// Arrival time per activity entry, parallel to m_activity.
+    QList<qint64> m_activityAt;
+    /// Serial handed to each activity entry, so QML keys stay distinct.
+    quint64 m_activitySerial = 0;
+    /// Ages activity entries out; created in the constructor.
+    QTimer* m_activityTimer = nullptr;
     /// Accumulates control responses until a newline completes one.
     QByteArray m_controlBuffer;
     /// Pending notes by session, so the panel can be driven from QML bindings.

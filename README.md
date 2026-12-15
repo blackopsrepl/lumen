@@ -107,6 +107,15 @@ choice the next time you open it.
 login controls behind the gear. Closing the viewer leaves sessions running.
 The stop button ends the selected session.
 
+### See what the agent is doing
+
+While you watch, everything the agent does to the session is drawn over the
+frame as it happens. A click lands as a small square with a ripple and leaves a
+faint crosshair where the agent's pointer is parked. Typed text highlights the
+field that holds focus with a ghost of what was sent. A read of the frame or of
+the item tree sweeps the frame once. Your own clicks and typing, sent while you
+hold control, are never drawn — the overlay shows the agent, not you.
+
 ## Operate
 
 | make target | what it does |

@@ -1,6 +1,7 @@
 #include "daemonclient.h"
 
 #include <QBuffer>
+#include <QDateTime>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -81,6 +82,14 @@ DaemonClient::DaemonClient(QObject* parent) : QObject(parent) {
     connect(poll, &QTimer::timeout, this, &DaemonClient::refresh);
     poll->start();
     refresh();
+
+    // Age the agent's activity out. The entries carry no expiry themselves; the
+    // viewer owns how long an action stays visible, so a slow agent acting once
+    // never leaves a stale box sitting on the session.
+    m_activityTimer = new QTimer(this);
+    m_activityTimer->setInterval(200);
+    connect(m_activityTimer, &QTimer::timeout, this, &DaemonClient::pruneActivity);
+    m_activityTimer->start();
 }
 
 void DaemonClient::handleResponse(const QJsonObject& response) {
@@ -140,6 +149,11 @@ void DaemonClient::subscribe(const QString& session) {
         m_stream = nullptr;
     }
     m_streamBuffer.clear();
+    // The previous session's activity must go with its frames: an overlay entry
+    // is a statement about one session, never about whatever is on screen now.
+    m_activity.clear();
+    m_activityAt.clear();
+    emit activityChanged();
     // The previous session's last frame must not stay up under the new name:
     // a session that has not drawn yet would otherwise appear to be showing
     // something it is not.
@@ -164,18 +178,27 @@ void DaemonClient::subscribe(const QString& session) {
 
 void DaemonClient::onStreamData() {
     m_streamBuffer += m_stream->readAll();
-    // Frames are length-prefixed: a 4-byte big-endian size, then a JPEG.
-    while (m_streamBuffer.size() >= 4) {
-        const quint32 length = (quint8(m_streamBuffer[0]) << 24) |
-                               (quint8(m_streamBuffer[1]) << 16) |
-                               (quint8(m_streamBuffer[2]) << 8) | quint8(m_streamBuffer[3]);
-        if (m_streamBuffer.size() < int(4 + length)) {
+    // Messages are framed: a one-byte type, then a four-byte big-endian size,
+    // then the payload. 0x01 is a JPEG frame; 0x02 is a compact JSON activity
+    // event — what the agent just did. The framing must be read from one place:
+    // a second copy of the header maths is how a frame and an event start
+    // bleeding into each other on a burst.
+    while (m_streamBuffer.size() >= 5) {
+        const quint8 type = quint8(m_streamBuffer[0]);
+        const quint32 length = (quint8(m_streamBuffer[1]) << 24) |
+                               (quint8(m_streamBuffer[2]) << 16) |
+                               (quint8(m_streamBuffer[3]) << 8) | quint8(m_streamBuffer[4]);
+        if (m_streamBuffer.size() < int(5 + length)) {
             return;
         }
-        const QByteArray jpeg = m_streamBuffer.mid(4, length);
-        m_streamBuffer.remove(0, 4 + length);
+        const QByteArray payload = m_streamBuffer.mid(5, length);
+        m_streamBuffer.remove(0, 5 + length);
+        if (type == 0x02) {
+            handleEvent(QJsonDocument::fromJson(payload).object());
+            continue;
+        }
         QImage image;
-        if (image.loadFromData(jpeg, "JPEG")) {
+        if (image.loadFromData(payload, "JPEG")) {
             m_frame = image;
             // The URL carries a counter so QML treats each frame as a new
             // image; an unchanging URL would be served from cache and the view
@@ -186,12 +209,50 @@ void DaemonClient::onStreamData() {
     }
 }
 
+void DaemonClient::handleEvent(const QJsonObject& event) {
+    // An event names the session it belongs to, and the daemon already filtered
+    // it to this subscription — but the viewer may have switched subjects in the
+    // instant between send and arrival, so the name is checked, not trusted to
+    // the ordering.
+    if (event[QStringLiteral("session")].toString() != m_activeName) {
+        return;
+    }
+    QVariantMap entry = event.toVariantMap();
+    entry.insert(QStringLiteral("serial"), ++m_activitySerial);
+    m_activity.append(entry);
+    m_activityAt.append(QDateTime::currentMSecsSinceEpoch());
+    // The overlay animates a bounded trail; drop the tail so a busy agent
+    // cannot pile up entries faster than they age out.
+    while (m_activity.size() > 24) {
+        m_activity.removeFirst();
+        m_activityAt.removeFirst();
+    }
+    emit activityChanged();
+}
+
+void DaemonClient::pruneActivity() {
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    bool changed = false;
+    while (!m_activityAt.isEmpty() && now - m_activityAt.first() > 2500) {
+        m_activity.removeFirst();
+        m_activityAt.removeFirst();
+        changed = true;
+    }
+    if (changed) {
+        emit activityChanged();
+    }
+}
+
 bool DaemonClient::click(qreal x, qreal y) {
     if (m_activeName.isEmpty()) {
         return false;
     }
+    // `source` is what keeps the human's own input off the agent activity
+    // overlay: the daemon announces only unmarked requests, and every request
+    // the viewer sends is marked.
     send(QJsonDocument(QJsonObject{{QStringLiteral("cmd"), QStringLiteral("click")},
                                    {QStringLiteral("name"), m_activeName},
+                                   {QStringLiteral("source"), QStringLiteral("viewer")},
                                    {QStringLiteral("x"), x},
                                    {QStringLiteral("y"), y}})
              .toJson(QJsonDocument::Compact));
@@ -204,6 +265,7 @@ bool DaemonClient::type(const QString& text) {
     }
     send(QJsonDocument(QJsonObject{{QStringLiteral("cmd"), QStringLiteral("type")},
                                    {QStringLiteral("name"), m_activeName},
+                                   {QStringLiteral("source"), QStringLiteral("viewer")},
                                    {QStringLiteral("text"), text}})
              .toJson(QJsonDocument::Compact));
     return true;
@@ -214,7 +276,8 @@ QString DaemonClient::accessibility() {
         return QString();
     }
     send(QJsonDocument(QJsonObject{{QStringLiteral("cmd"), QStringLiteral("accessibility")},
-                                   {QStringLiteral("name"), m_activeName}})
+                                   {QStringLiteral("name"), m_activeName},
+                                   {QStringLiteral("source"), QStringLiteral("viewer")}})
              .toJson(QJsonDocument::Compact));
     return QString();
 }

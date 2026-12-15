@@ -102,6 +102,14 @@ class LumenCompositor : public QObject {
     /// Deliver text to the session's focused element.
     bool type(const QString& session, const QString& text);
 
+    /// Where typing into `session` will land: the frame-coordinate rectangle of
+    /// the surface that would receive the keys. Null when nothing would.
+    ///
+    /// The same surface `type()` resolves — the one the session's last click
+    /// focused, or the topmost view when nothing has been clicked yet — so the
+    /// rectangle the viewer highlights is the truth about where input goes.
+    QRect focusRect(const QString& session) const;
+
     /// The environment variable a session's processes carry their session name
     /// in. Surfaces are attributed by it when the connecting process is not the
     /// one the session started — a launcher script, a forked or daemonized child.

@@ -15,6 +15,7 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QPointF>
+#include <QRect>
 #include <QSharedPointer>
 
 namespace {
@@ -91,6 +92,10 @@ void AgentServer::handleConnection(QLocalSocket* socket) {
 QJsonObject AgentServer::dispatch(const QJsonObject& request) {
     const QString command = request[QStringLiteral("cmd")].toString();
     const QString name = request[QStringLiteral("name")].toString();
+    // The viewer marks its own input. Anything unmarked comes from an agent:
+    // the CLI sends no source field, and that is the distinction the activity
+    // overlay draws — the human is watching their own clicks happen.
+    const bool human = request[QStringLiteral("source")].toString() == QLatin1String("viewer");
     QJsonObject response;
 
     if (command == QLatin1String("status")) {
@@ -146,6 +151,10 @@ QJsonObject AgentServer::dispatch(const QJsonObject& request) {
         const int translated = ItemTree::translateAccessibility(&tree, placed);
         tree[QStringLiteral("coordinates")] =
             translated > 0 ? QStringLiteral("frame") : QStringLiteral("window");
+        if (!human) {
+            announce(name, QJsonObject{{QStringLiteral("kind"), QStringLiteral("inspect")},
+                                       {QStringLiteral("what"), QStringLiteral("a11y")}});
+        }
         return tree;
     }
     if (command == QLatin1String("click") || command == QLatin1String("type")) {
@@ -176,10 +185,27 @@ QJsonObject AgentServer::dispatch(const QJsonObject& request) {
                         .arg(size.height());
                 return response;
             }
+            if (!human) {
+                announce(name, QJsonObject{{QStringLiteral("kind"), QStringLiteral("click")},
+                                           {QStringLiteral("x"), point.x()},
+                                           {QStringLiteral("y"), point.y()}});
+            }
         } else if (!m_compositor->type(name, request[QStringLiteral("text")].toString())) {
             response[QStringLiteral("error")] =
                 QStringLiteral("session '%1' has no surface to type into").arg(name);
             return response;
+        } else if (!human) {
+            // Typing is announced with where it landed: the rectangle of the
+            // surface holding keyboard focus, so the viewer can highlight the
+            // field rather than gesturing at the whole frame.
+            QJsonObject event{{QStringLiteral("kind"), QStringLiteral("type")},
+                              {QStringLiteral("text"), request[QStringLiteral("text")].toString()}};
+            const QRect focus = m_compositor->focusRect(name);
+            if (!focus.isNull()) {
+                event[QStringLiteral("rect")] =
+                    QJsonArray{focus.x(), focus.y(), focus.width(), focus.height()};
+            }
+            announce(name, event);
         }
         response[QStringLiteral("ok")] = true;
         return response;
@@ -210,6 +236,10 @@ QJsonObject AgentServer::dispatch(const QJsonObject& request) {
         response[QStringLiteral("image")] = QString::fromLatin1(png.toBase64());
         response[QStringLiteral("width")] = frame.width();
         response[QStringLiteral("height")] = frame.height();
+        if (!human) {
+            announce(name, QJsonObject{{QStringLiteral("kind"), QStringLiteral("inspect")},
+                                       {QStringLiteral("what"), QStringLiteral("frame")}});
+        }
         return response;
     }
     if (command == QLatin1String("tree")) {
@@ -233,6 +263,10 @@ QJsonObject AgentServer::dispatch(const QJsonObject& request) {
                                      "is still starting, has exited, or is not a Qt application")
                           .arg(name, session->state());
             return response;
+        }
+        if (!human) {
+            announce(name, QJsonObject{{QStringLiteral("kind"), QStringLiteral("inspect")},
+                                       {QStringLiteral("what"), QStringLiteral("tree")}});
         }
         return ItemTree::place(processes, m_compositor->placements(name));
     }
@@ -276,4 +310,8 @@ QJsonObject AgentServer::dispatch(const QJsonObject& request) {
     }
     response[QStringLiteral("error")] = QStringLiteral("unknown command '%1'").arg(command);
     return response;
+}
+
+void AgentServer::announce(const QString& session, const QJsonObject& event) {
+    emit activity(session, event);
 }

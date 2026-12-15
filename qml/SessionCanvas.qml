@@ -135,6 +135,14 @@ Item {
         return { x: panX, y: panY, width: frameW * scale, height: frameH * scale }
     }
 
+    /// Frame pixels to stage coordinates — the inverse of mapToFrame, and the
+    /// only copy of it. Everything drawn over the session (the agent activity
+    /// overlay included) goes through here, so an indicator can never disagree
+    /// with where a click would land.
+    function mapFrameToStage(x, y) {
+        return { x: panX + x * scale, y: panY + y * scale }
+    }
+
     /// Re-fit when the first frame arrives or the drawing area is resized, but
     /// only while the view is still fitted — a manual zoom must survive both.
     ///

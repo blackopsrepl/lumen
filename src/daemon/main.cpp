@@ -85,6 +85,14 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    // What an agent does reaches the viewer beside its frames: every click,
+    // typed text and read the agent socket accepts is streamed as an activity
+    // event, and the viewer draws it over the session while the human watches.
+    QObject::connect(agentServer, &AgentServer::activity, frames,
+                     [&frames](const QString& session, const QJsonObject& event) {
+                         frames->publishEvent(session, event);
+                     });
+
     // A session's title is reported by the compositor and recorded on the
     // session, so the viewer's list shows what the client calls itself.
     QObject::connect(compositor, &LumenCompositor::titleChanged, sessions,
