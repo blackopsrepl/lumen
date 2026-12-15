@@ -87,16 +87,25 @@ private `XDG_RUNTIME_DIR`.
 
 ## Watch and steer as a human
 
-Every session is listed on the left. The canvas shows the active session's live
-frame. **Take control** forwards your mouse and typing into the session;
-**Escape** hands control back to the agent.
+The viewer opens with the sidebar hidden. Click the panel icon at the top left
+or press **Ctrl+B** to switch sessions or read feedback. Lumen remembers your
+choice the next time you open it.
 
-![The Lumen viewer: the session list on the left, a hosted Qt application's live frame in the middle, the session title and controls above it, and the feedback panel below](docs/images/viewer.png)
+![Lumen showing a live KCharSelect search for stars with the sidebar hidden](docs/images/viewer.png)
 
-To leave feedback, click **Comment** and drag a rectangle over the area. Lumen
-crops those pixels out of the frame at the moment you send the note, so it still
-shows what you meant after the session redraws. The agent reads the note on its
-next `lumen-cli feedback` call.
+| Switch sessions | Take control |
+| --- | --- |
+| [![Two sessions with owner labels and one pending note](docs/images/feedback.png)](docs/images/feedback.png) | [![Active control button and the Escape reminder](docs/images/control.png)](docs/images/control.png) |
+| Choose a session on the left. Drag the divider to give its notes more room. | Click **Take control** to send clicks and typing to the app. **Esc** hands it back to the agent. |
+
+| Leave a note | Inspect pixels |
+| --- | --- |
+| [![Note for the agent with the search field selected](docs/images/note.png)](docs/images/note.png) | [![Character details at 100 percent zoom](docs/images/zoom.png)](docs/images/zoom.png) |
+| Click **Leave a note**, drag over the frame, write your comment and press **Ctrl+Enter**. The agent gets the comment and a crop of the selected pixels with `lumen-cli feedback`. | Use **+** and **−** to zoom, **Ctrl+0** for actual size and **Ctrl+9** to fit. The full-screen button expands the viewer. |
+
+[Open the settings screenshot](docs/images/settings.png) to see the daemon and
+login controls behind the gear. Closing the viewer leaves sessions running.
+The stop button ends the selected session.
 
 ## Operate
 
