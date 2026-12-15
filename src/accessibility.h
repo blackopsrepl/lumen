@@ -13,6 +13,10 @@
 
 class Accessibility {
   public:
+    /// The address of the accessibility bus reachable through `sessionAddress`,
+    /// or an empty string with `error` set when the bus does not answer.
+    static QString busAddress(const QString& sessionAddress, QString* error);
+
     /// Walk the accessibility tree of the application on `busAddress`.
     ///
     /// Returns the tree as JSON with a `stats` object, or an empty object with
