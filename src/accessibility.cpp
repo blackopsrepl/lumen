@@ -7,10 +7,21 @@
 #include <QDBusVariant>
 #include <QElapsedTimer>
 #include <QJsonArray>
+#include <QMutex>
 #include <QThread>
 #include <QVariant>
 
 namespace {
+
+/// Serializes the accessibility D-Bus connection lifecycle. The walk runs from
+/// more than one thread — the readiness probe on a pool thread, agent and
+/// viewer requests on the socket thread — and connectToBus/disconnectFromBus
+/// on a shared connection name race with QtDBus's own teardown: the manager
+/// thread frees a connection the main thread is still calling into, which
+/// glibc reports as heap corruption and the daemon dies. Every entry point
+/// below takes this lock, so connect, walk and teardown happen as one unit.
+/// The walk is bounded (kMaxNodes), so a serialized walk delays, never wedges.
+QMutex s_mutex;
 
 constexpr int kMaxDepth = 32;
 constexpr int kMaxNodes = 5000;
@@ -43,10 +54,17 @@ QString accessibilityBus(const QString& sessionAddress, QString* error) {
     // Qt caches a connection under its name, including a FAILED one: when the
     // session's bus socket is not there yet — the window right after launch —
     // the first attempt records a dead connection, and every later connectToBus
-    // with the same name returns that corpse without retrying. The socket
-    // exists by now, so drop the stale entry and connect anew.
-    QDBusConnection::disconnectFromBus(connectionName);
+    // with the same name returns that corpse without retrying. A corpse never
+    // went live, so dropping it is safe: nothing of it is in flight in
+    // QtDBus's manager thread. A serving connection is kept and reused —
+    // disconnecting one hands its teardown to the manager thread
+    // asynchronously, and the next connect under the same name can race that
+    // deferred delete, which is the heap corruption this class once died of.
     QDBusConnection connection = QDBusConnection::connectToBus(sessionAddress, connectionName);
+    if (!connection.isConnected()) {
+        QDBusConnection::disconnectFromBus(connectionName);
+        connection = QDBusConnection::connectToBus(sessionAddress, connectionName);
+    }
     if (!connection.isConnected()) {
         if (error) {
             *error = QStringLiteral("could not connect to the session bus");
@@ -280,6 +298,7 @@ QJsonObject computeStatsImpl(const QJsonObject& root) {
 } // namespace
 
 QString Accessibility::busAddress(const QString& sessionAddress, QString* error) {
+    QMutexLocker lock(&s_mutex);
     return accessibilityBus(sessionAddress, error);
 }
 
@@ -302,6 +321,7 @@ bool Accessibility::awaitRegistry(const QString& busAddress, int timeoutMs) {
 }
 
 QJsonObject Accessibility::tree(const QString& busAddress, QString* error) {
+    QMutexLocker lock(&s_mutex);
     QString lookupError;
     const QString a11y = accessibilityBus(busAddress, &lookupError);
     if (a11y.isEmpty()) {
@@ -310,10 +330,15 @@ QJsonObject Accessibility::tree(const QString& busAddress, QString* error) {
         }
         return QJsonObject();
     }
-    // Same caching rule as the lookup connection above: a stale failed entry
-    // under this name would shadow every later attempt.
-    QDBusConnection::disconnectFromBus(busNameFor(busAddress));
+    // A cached corpse (a connect that failed while the bus was still starting)
+    // is dropped and retried once; a serving connection is reused as-is. See
+    // the note in accessibilityBus: disconnecting a serving connection is what
+    // raced QtDBus's asynchronous teardown.
     QDBusConnection connection = QDBusConnection::connectToBus(a11y, busNameFor(busAddress));
+    if (!connection.isConnected()) {
+        QDBusConnection::disconnectFromBus(busNameFor(busAddress));
+        connection = QDBusConnection::connectToBus(a11y, busNameFor(busAddress));
+    }
     if (!connection.isConnected()) {
         if (error) {
             *error = QStringLiteral("could not connect to the accessibility bus");
@@ -347,6 +372,7 @@ QJsonObject Accessibility::computeStats(const QJsonObject& root) {
 }
 
 QJsonObject Accessibility::debugWalk(const QString& busAddress) {
+    QMutexLocker lock(&s_mutex);
     QString lookupError;
     const QString a11y = accessibilityBus(busAddress, &lookupError);
     QJsonObject result;
@@ -355,8 +381,11 @@ QJsonObject Accessibility::debugWalk(const QString& busAddress) {
         result[QStringLiteral("error")] = lookupError;
         return result;
     }
-    QDBusConnection::disconnectFromBus(busNameFor(busAddress));
     QDBusConnection connection = QDBusConnection::connectToBus(a11y, busNameFor(busAddress));
+    if (!connection.isConnected()) {
+        QDBusConnection::disconnectFromBus(busNameFor(busAddress));
+        connection = QDBusConnection::connectToBus(a11y, busNameFor(busAddress));
+    }
     result[QStringLiteral("connected")] = connection.isConnected();
     int budget = kMaxNodes;
     const QJsonObject root = walk(connection, kRegistryName, kRegistryRootPath, 0, &budget);
