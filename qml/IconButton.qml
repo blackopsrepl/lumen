@@ -12,7 +12,7 @@ Button {
     id: control
 
     /// "expand" | "gear" | "note" | "control" | "release" | "stop" | "close" |
-    /// "check" | "power" | "login" | "fit"
+    /// "check" | "power" | "login" | "fit" | "sidebar"
     required property string iconKind
     /// The label, carried on hover rather than written in the button.
     property string tooltipText: ""

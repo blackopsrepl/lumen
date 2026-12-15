@@ -19,6 +19,7 @@ Item {
     required property var activeSession
     required property bool humanControlling
     required property bool annotating
+    required property bool sidebarVisible
     /// The current view zoom, as a percentage, for the readout.
     required property int zoomPercent
 
@@ -30,6 +31,7 @@ Item {
     signal stopRequested()
     signal fitRequested()
     signal actualSizeRequested()
+    signal sidebarToggled()
 
     implicitHeight: 48
 
@@ -42,6 +44,22 @@ Item {
         gradient: Gradient {
             GradientStop { position: 0.0; color: Theme.metalTop }
             GradientStop { position: 1.0; color: Theme.metalMid }
+        }
+
+        // The layout toggle lives at the left edge, where the pane it moves
+        // sits; the session controls stay grouped at the right.
+        RowLayout {
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.left: parent.left
+            anchors.leftMargin: 10
+            spacing: 4
+
+            IconButton {
+                iconKind: "sidebar"
+                tooltipText: bar.sidebarVisible ? "Hide sessions (Ctrl+B)"
+                                                : "Show sessions (Ctrl+B)"
+                onClicked: bar.sidebarToggled()
+            }
         }
 
         RowLayout {

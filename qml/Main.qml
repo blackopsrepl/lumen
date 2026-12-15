@@ -18,6 +18,10 @@ ApplicationWindow {
     property string activeName: ""
     property bool humanControlling: false
     property bool annotating: false
+    /// The session list and notes pane. Hidden by default: the frame is the
+    /// reason the viewer is open, and the list earns its width only once a
+    /// human wants to switch. Remembered, like the feedback split below.
+    property bool sidebarVisible: splitSettings.sidebarVisible
     /// Bumped when the client reports a session's notes changed, so the
     /// feedback panel's binding re-reads them.
     property int notesRevision: 0
@@ -37,6 +41,7 @@ ApplicationWindow {
         id: splitSettings
         category: "viewer"
         property real feedbackHeight: 0
+        property bool sidebarVisible: false
     }
 
     // An agent driving a session shows it, so what is being driven is visible.
@@ -79,6 +84,7 @@ ApplicationWindow {
 
         // --- sidebar ---
         Rectangle {
+            visible: window.sidebarVisible
             Layout.preferredWidth: 288
             Layout.fillHeight: true
             clip: true
@@ -229,7 +235,12 @@ ApplicationWindow {
             }
         }
 
-        Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; color: Theme.line }
+        // The hairline belongs to the sidebar: with the pane away, the stage
+        // would otherwise carry a seam against nothing on its left.
+        Rectangle {
+            visible: window.sidebarVisible
+            Layout.preferredWidth: 1; Layout.fillHeight: true; color: Theme.line
+        }
 
         // --- main pane ---
         ColumnLayout {
@@ -242,7 +253,9 @@ ApplicationWindow {
                 activeSession: window.activeSession
                 humanControlling: window.humanControlling
                 annotating: window.annotating
+                sidebarVisible: window.sidebarVisible
                 zoomPercent: canvas.zoomPercent
+                onSidebarToggled: window.toggleSidebar()
                 onTakeControl: window.humanControlling = true
                 onReleaseControl: window.humanControlling = false
                 onFullscreenRequested: {
@@ -459,6 +472,19 @@ ApplicationWindow {
         sequence: "Ctrl+0"
         onActivated: canvas.actualSize()
     }
+    Shortcut {
+        sequence: "Ctrl+B"
+        enabled: !window.humanControlling
+        onActivated: window.toggleSidebar()
+    }
+
+    // One path for the toggle, so the button and the key persist the same
+    // choice instead of drifting.
+    function toggleSidebar() {
+        window.sidebarVisible = !window.sidebarVisible
+        splitSettings.sidebarVisible = window.sidebarVisible
+    }
+
     Shortcut {
         sequence: "Ctrl+9"
         onActivated: canvas.fit()

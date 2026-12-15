@@ -199,6 +199,33 @@ Item {
         }
     }
 
+    /// Sidebar: a panel with its left column picked out — the standard
+    /// layout-toggle glyph (Lucide's panel-left), redrawn on this grid.
+    Shape {
+        anchors.fill: parent
+        visible: icon.kind === "sidebar"
+        antialiasing: true
+        ShapePath {
+            strokeColor: icon.ink
+            strokeWidth: icon.weight
+            fillColor: "transparent"
+            capStyle: ShapePath.RoundCap
+            joinStyle: ShapePath.RoundJoin
+            startX: 0; startY: 0
+            PathSvg { path: "M3.2 1.6H12.8A1.6 1.6 0 0 1 14.4 3.2V12.8A1.6 1.6 0 0 1 12.8 14.4H3.2A1.6 1.6 0 0 1 1.6 12.8V3.2A1.6 1.6 0 0 1 3.2 1.6Z M5.9 1.6V14.4" }
+        }
+        // The column itself is a light fill, not a second stroke: at 15px a
+        // filled pane reads as "this is the part that toggles" where a pair
+        // of hairlines reads as a table. The transparency goes into the fill
+        // colour — a ShapePath carries no `opacity` of its own.
+        ShapePath {
+            fillColor: Qt.alpha(icon.ink, 0.28)
+            strokeColor: "transparent"
+            startX: 0; startY: 0
+            PathSvg { path: "M3.2 3H4.9V13H3.2A0.9 0.9 0 0 1 2.3 12.1V3.9A0.9 0.9 0 0 1 3.2 3Z" }
+        }
+    }
+
     Shape {
         anchors.fill: parent
         visible: icon.kind === "check"

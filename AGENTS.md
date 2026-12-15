@@ -150,7 +150,8 @@ Two traps when working on the Forgejo runner specifically:
 - **Do not set an icon as a text glyph.** `⤢` and `⚙` are not in the fonts
   here and Qt falls back to a tofu box — a visible square. Icons are vector
   paths in `Icon.qml`.
-- **A `ShapePath` has no `visible` property.** Switch the whole `Shape`.
+- **A `ShapePath` has no `visible` property.** Switch the whole `Shape`. It has
+  no `opacity` either — put translucency in the fill colour (`Qt.alpha`).
 - Every button is `IconButton` (icon + surface + tooltip) or `Icon` directly;
   surfaces live in `ButtonSurface`, `FieldSurface`, `DialogSurface`,
   `DialogFrame`, `StatusDot`.
