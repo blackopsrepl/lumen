@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Lumen
+GenericName=Session Viewer
+Comment=Watch agent sessions live and take control
+Exec=lumen
+TryExec=lumen
+Icon=lumen
+Terminal=false
+Categories=Development;
+Keywords=agent;session;compositor;viewer;
+StartupWMClass=lumen
+StartupNotify=true

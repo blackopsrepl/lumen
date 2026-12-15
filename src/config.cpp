@@ -106,11 +106,12 @@ QString Config::resolveRegistryd() const {
         return m_atSpiRegistryd;
     }
     // Where distributions install the registry daemon, in the order Debian,
-    // openSUSE and Fedora use.
+    // openSUSE, Fedora and Arch use.
     const QStringList candidates = {
         QStringLiteral("at-spi2-registryd"),
         QStringLiteral("/usr/libexec/at-spi2-registryd"),
         QStringLiteral("/usr/libexec/at-spi2/at-spi2-registryd"),
+        QStringLiteral("/usr/lib/at-spi2-registryd"),
         QStringLiteral("/usr/lib/at-spi2-core/at-spi2-registryd"),
     };
     for (const QString& candidate : candidates) {

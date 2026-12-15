@@ -40,6 +40,12 @@ struct Node {
 QString accessibilityBus(const QString& sessionAddress, QString* error) {
     const QString connectionName =
         QStringLiteral("lumen-a11y-lookup-%1").arg(qHash(sessionAddress));
+    // Qt caches a connection under its name, including a FAILED one: when the
+    // session's bus socket is not there yet — the window right after launch —
+    // the first attempt records a dead connection, and every later connectToBus
+    // with the same name returns that corpse without retrying. The socket
+    // exists by now, so drop the stale entry and connect anew.
+    QDBusConnection::disconnectFromBus(connectionName);
     QDBusConnection connection = QDBusConnection::connectToBus(sessionAddress, connectionName);
     if (!connection.isConnected()) {
         if (error) {
@@ -273,6 +279,10 @@ QJsonObject computeStatsImpl(const QJsonObject& root) {
 
 } // namespace
 
+QString Accessibility::busAddress(const QString& sessionAddress, QString* error) {
+    return accessibilityBus(sessionAddress, error);
+}
+
 bool Accessibility::awaitRegistry(const QString& busAddress, int timeoutMs) {
     // Readiness means "a walk would return a tree", which is a stricter question
     // than "the a11y bus answers". The registry replies to GetChildren as soon
@@ -300,6 +310,9 @@ QJsonObject Accessibility::tree(const QString& busAddress, QString* error) {
         }
         return QJsonObject();
     }
+    // Same caching rule as the lookup connection above: a stale failed entry
+    // under this name would shadow every later attempt.
+    QDBusConnection::disconnectFromBus(busNameFor(busAddress));
     QDBusConnection connection = QDBusConnection::connectToBus(a11y, busNameFor(busAddress));
     if (!connection.isConnected()) {
         if (error) {
@@ -342,6 +355,7 @@ QJsonObject Accessibility::debugWalk(const QString& busAddress) {
         result[QStringLiteral("error")] = lookupError;
         return result;
     }
+    QDBusConnection::disconnectFromBus(busNameFor(busAddress));
     QDBusConnection connection = QDBusConnection::connectToBus(a11y, busNameFor(busAddress));
     result[QStringLiteral("connected")] = connection.isConnected();
     int budget = kMaxNodes;

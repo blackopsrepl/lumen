@@ -8,6 +8,7 @@
 
 #include <QCoreApplication>
 #include <QDeadlineTimer>
+#include <QDebug>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -130,7 +131,35 @@ bool Session::start(const QString& socketName, const QString& profileDir, const 
             regEnv.insert(QStringLiteral("XDG_RUNTIME_DIR"), profileDir);
             m_registryd->setProcessEnvironment(regEnv);
             m_registryd->start(registryd, {});
-            m_registryd->waitForStarted(5000);
+            // A registry that failed to come up fails the session silently:
+            // the client's registration later falls through to D-Bus
+            // activation, the launcher delegates it to systemd, and systemd
+            // cannot reach a private bus — the tree ends up empty with
+            // nothing pointing here. Say it at the source.
+            if (!m_registryd->waitForStarted(5000)) {
+                qWarning().noquote() << "lumen: could not start" << registryd
+                                     << "— sessions will publish no accessibility tree";
+            }
+        }
+    }
+
+    // The client queries the accessibility bus exactly once, when its Qt
+    // bridge starts — an application that asks in the window before the bus
+    // launcher has published `org.a11y.Bus` starts with its bridge off and
+    // publishes nothing, ever; the later retry loop only re-walks, it cannot
+    // make the application re-register. Wait until the lookup answers, then
+    // hand the client the address outright so it never has to race.
+    QString a11yAddress;
+    if (!m_busAddress.isEmpty()) {
+        QElapsedTimer a11yWait;
+        a11yWait.start();
+        QString lookupError;
+        while (a11yWait.elapsed() < 5000) {
+            a11yAddress = Accessibility::busAddress(m_busAddress, &lookupError);
+            if (!a11yAddress.isEmpty()) {
+                break;
+            }
+            QThread::msleep(100);
         }
     }
 
@@ -185,6 +214,12 @@ bool Session::start(const QString& socketName, const QString& profileDir, const 
         // surface it otherwise drops accessibility entirely.
         env.insert(QStringLiteral("QT_ACCESSIBILITY"), QStringLiteral("1"));
         env.insert(QStringLiteral("QT_LINUX_ACCESSIBILITY_ALWAYS_ON"), QStringLiteral("1"));
+        // And the address itself, read after the wait above. Given this, the
+        // application does not have to discover the bus at all — the one
+        // lookup whose failure used to be permanent.
+        if (!a11yAddress.isEmpty()) {
+            env.insert(QStringLiteral("AT_SPI_BUS_ADDRESS"), a11yAddress);
+        }
     }
     m_process->setProcessEnvironment(env);
     m_process->setWorkingDirectory(profileDir);
