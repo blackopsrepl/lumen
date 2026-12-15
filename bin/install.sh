@@ -34,6 +34,29 @@ install -d "$PLUGINDIR"
 install -m 0755 "$BUILD_DIR/plugins/generic/liblumenprobe.so" "$PLUGINDIR/liblumenprobe.so"
 say "installed $PLUGINDIR/liblumenprobe.so"
 
+# The launcher entry: it is what puts the viewer in the app launcher and the
+# menu's Apps list. `Exec=lumen` assumes the binary is on the desktop's PATH;
+# a prefix outside the default PATH would leave the row launching nothing, so
+# the installed copy names the binary by its absolute path.
+APPDIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+install -d "$APPDIR"
+sed "s|^Exec=.*|Exec=$BINDIR/lumen|" "$SOURCE_DIR/packaging/lumen.desktop" > "$APPDIR/lumen.desktop"
+say "installed $APPDIR/lumen.desktop"
+
+# The mascot as the launcher icon, under the icon theme's user tree so
+# Icon=lumen resolves by name. Downscale to the standard 512 tile when a
+# converter is present; the raw mascot is square, so it needs no crop.
+ICONDIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/512x512/apps"
+install -d "$ICONDIR"
+if command -v magick > /dev/null 2>&1; then
+    magick "$SOURCE_DIR/docs/images/lumen-mascot.png" -resize 512x512 "$ICONDIR/lumen.png"
+elif command -v convert > /dev/null 2>&1; then
+    convert "$SOURCE_DIR/docs/images/lumen-mascot.png" -resize 512x512 "$ICONDIR/lumen.png"
+else
+    install -m 0644 "$SOURCE_DIR/docs/images/lumen-mascot.png" "$ICONDIR/lumen.png"
+fi
+say "installed $ICONDIR/lumen.png"
+
 # A running instance holds the compositor socket and the profile tree; replacing
 # the binary underneath it would leave the old process serving stale code.
 if systemctl --user is-active --quiet lumen.service; then
