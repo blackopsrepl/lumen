@@ -49,8 +49,9 @@ Item {
             const r = overlay.rect()
             // The in-progress selection uses the human brass, never the agent
             // accent: it is the one rectangle the human is drawing right now.
-            ctx.fillStyle = "rgba(216, 160, 78, 0.14)"
-            ctx.strokeStyle = "#d8a04e"
+            const human = Theme.human
+            ctx.fillStyle = Qt.rgba(human.r, human.g, human.b, 0.14)
+            ctx.strokeStyle = human
             ctx.lineWidth = 1.5
             ctx.fillRect(r.x, r.y, r.width, r.height)
             ctx.strokeRect(r.x, r.y, r.width, r.height)
