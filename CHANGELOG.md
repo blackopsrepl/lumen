@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file. See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.19.0](https://github.com/blackopsrepl/lumen/compare/v0.18.0...v0.19.0) (2026-12-15)
+
+
+### Features
+
+* **viewer:** hide the sidebar by default and add a toggle ([e06f682](https://github.com/blackopsrepl/lumen/commit/e06f68229270b8fd747afbb891ed6a810205cb25))
+
+Use the top-left panel button or **Ctrl+B** to show sessions and feedback. The viewer remembers your choice.
+
+[See all six screenshots in the viewer guide](https://github.com/blackopsrepl/lumen/blob/v0.19.0/README.md#watch-and-steer-as-a-human).
+
+
 ## [0.18.0](https://github.com/blackopsrepl/lumen/compare/v0.17.0...v0.18.0) (2026-12-15)
 
 
