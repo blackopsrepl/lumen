@@ -144,6 +144,13 @@ install(TARGETS lumen-cli RUNTIME DESTINATION bin)
 # ---------------------------------------------------------------------------
 enable_testing()
 
+add_test(NAME viewer_help COMMAND lumen --help)
+add_test(NAME viewer_version COMMAND lumen --version)
+set_tests_properties(viewer_help viewer_version PROPERTIES
+    TIMEOUT 5 ENVIRONMENT "QT_QPA_PLATFORM=unavailable")
+set_tests_properties(viewer_help PROPERTIES PASS_REGULAR_EXPRESSION "--version")
+set_tests_properties(viewer_version PROPERTIES PASS_REGULAR_EXPRESSION "lumen ${PROJECT_VERSION}")
+
 # Each Qt test file carries its own QTEST_MAIN, so each is its own binary.
 function(lumen_test name)
     qt_add_executable(${name} tests/${name}.cpp ${ARGN})

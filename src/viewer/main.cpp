@@ -10,6 +10,7 @@
 #include "noteimageprovider.h"
 #include "theme.h"
 
+#include <QCommandLineParser>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -20,6 +21,8 @@
 #include <QQmlError>
 #include <QStandardPaths>
 #include <QTextStream>
+
+#include <string_view>
 
 namespace {
 
@@ -40,11 +43,39 @@ void messageHandler(QtMsgType, const QMessageLogContext&, const QString& message
 
 } // namespace
 
-int main(int argc, char** argv) {
-    QGuiApplication app(argc, argv);
+static bool requestsInfo(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view arg(argv[i]);
+        if (arg == "--")
+            break;
+        if (arg == "--help" || arg == "-h" || arg == "--help-all" || arg == "--version" ||
+            arg == "-v")
+            return true;
+    }
+    return false;
+}
+
+static void parseOptions(QCoreApplication& app) {
     app.setApplicationName(QStringLiteral("lumen"));
     app.setOrganizationName(QStringLiteral("lumen"));
     app.setApplicationVersion(QStringLiteral(LUMEN_VERSION));
+    QCommandLineParser parser;
+    parser.setApplicationDescription(
+        QStringLiteral("View and control sessions hosted by lumen-daemon."));
+    parser.addHelpOption();
+    parser.addVersionOption();
+    parser.process(app);
+}
+
+int main(int argc, char** argv) {
+    // Informational requests must work without a display or a daemon.
+    if (requestsInfo(argc, argv)) {
+        QCoreApplication app(argc, argv);
+        parseOptions(app);
+        return 0;
+    }
+    QGuiApplication app(argc, argv);
+    parseOptions(app);
 
     const QString logPath =
         QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/viewer.log";
