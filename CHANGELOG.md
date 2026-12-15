@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file. See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.18.0](https://github.com/blackopsrepl/lumen/compare/v0.17.0...v0.18.0) (2026-12-15)
+
+
+### Features
+
+* **viewer:** inherit the desktop Qt palette and fonts ([b7d28cd](https://github.com/blackopsrepl/lumen/commit/b7d28cd69ef88a72fc71b7e2c5e99609e6b93a56))
+
+
 ## [0.17.0](https://github.com/blackopsrepl/lumen/compare/v0.16.0...v0.17.0) (2026-11-13)
 
 
