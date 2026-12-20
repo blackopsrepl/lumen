@@ -5,10 +5,8 @@
 #include <QDBusInterface>
 #include <QDBusMessage>
 #include <QDBusVariant>
-#include <QElapsedTimer>
 #include <QJsonArray>
 #include <QMutex>
-#include <QThread>
 #include <QVariant>
 
 namespace {
@@ -300,24 +298,6 @@ QJsonObject computeStatsImpl(const QJsonObject& root) {
 QString Accessibility::busAddress(const QString& sessionAddress, QString* error) {
     QMutexLocker lock(&s_mutex);
     return accessibilityBus(sessionAddress, error);
-}
-
-bool Accessibility::awaitRegistry(const QString& busAddress, int timeoutMs) {
-    // Readiness means "a walk would return a tree", which is a stricter question
-    // than "the a11y bus answers". The registry replies to GetChildren as soon
-    // as it is up, even with nothing published, so a probe that stops there
-    // reports ready for a window with no accessible controls at all — and then
-    // `accessibility` contradicts `status`. This reuses the walk's own bar.
-    QElapsedTimer timer;
-    timer.start();
-    while (timer.elapsed() < timeoutMs) {
-        QString error;
-        if (!tree(busAddress, &error).isEmpty()) {
-            return true;
-        }
-        QThread::msleep(150);
-    }
-    return false;
 }
 
 QJsonObject Accessibility::tree(const QString& busAddress, QString* error) {

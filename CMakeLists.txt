@@ -63,7 +63,7 @@ target_include_directories(lumen-daemon PRIVATE src)
 target_link_libraries(lumen-daemon PRIVATE
     lumen_compositor
     Qt6::Core Qt6::Gui Qt6::Qml
-    Qt6::WaylandCompositor Qt6::Sql Qt6::DBus
+    Qt6::WaylandCompositor Qt6::Sql Qt6::DBus Qt6::Concurrent
 )
 target_compile_definitions(lumen-daemon PRIVATE LUMEN_VERSION="${PROJECT_VERSION}")
 lumen_skip_qml_import_scan(lumen-daemon)

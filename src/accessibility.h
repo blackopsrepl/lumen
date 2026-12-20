@@ -23,9 +23,6 @@ class Accessibility {
     /// `error` set when nothing addressable was published.
     static QJsonObject tree(const QString& busAddress, QString* error);
 
-    /// Wait until the session's accessibility registry answers.
-    static bool awaitRegistry(const QString& busAddress, int timeoutMs);
-
     /// The raw walk, for diagnosing an empty tree.
     static QJsonObject debugWalk(const QString& busAddress);
 

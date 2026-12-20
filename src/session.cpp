@@ -13,11 +13,11 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QFutureWatcher>
 #include <QProcessEnvironment>
 #include <QStandardPaths>
 #include <QThread>
-#include <QThreadPool>
-#include <QTimer>
+#include <QtConcurrentRun>
 
 #include <csignal>
 
@@ -124,9 +124,12 @@ bool Session::start(const QString& socketName, const QString& profileDir, const 
             m_busAddress.clear();
             return false;
         }
-        if (!registryd.isEmpty()) {
+        if (registryd.isEmpty()) {
+            qWarning("lumen: at-spi2-registryd not found; accessibility may be unavailable");
+        } else {
             m_registryd = new QProcess(this);
             QProcessEnvironment regEnv = QProcessEnvironment::systemEnvironment();
+            regEnv.remove(QStringLiteral("AT_SPI_BUS_ADDRESS"));
             regEnv.insert(QStringLiteral("DBUS_SESSION_BUS_ADDRESS"), m_busAddress);
             regEnv.insert(QStringLiteral("XDG_RUNTIME_DIR"), profileDir);
             m_registryd->setProcessEnvironment(regEnv);
@@ -165,6 +168,7 @@ bool Session::start(const QString& socketName, const QString& profileDir, const 
 
     m_process = new QProcess(this);
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.remove(QStringLiteral("AT_SPI_BUS_ADDRESS"));
     env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("wayland"));
     env.insert(QStringLiteral("WAYLAND_DISPLAY"), display);
     env.insert(QStringLiteral("XDG_RUNTIME_DIR"), profileDir);
@@ -281,37 +285,20 @@ bool Session::start(const QString& socketName, const QString& profileDir, const 
 }
 
 void Session::refreshAccessibility() {
-    // An application publishes its tree whenever it gets round to it — after
-    // first paint, or seconds later — so a single probe taken at startup
-    // answers for a moment that has passed. Once a tree has answered, it stays
-    // answered; until then, each call re-probes, which is cheap (a D-Bus
-    // GetChildCount on the registry) and makes `status` agree with what
-    // `accessibility` will actually return.
-    if (m_accessibilityReady || m_busAddress.isEmpty()) {
+    // Status polls retry until the first successful walk. Never queue a second
+    // walk behind an in-flight one, or let a worker retain a stopped session.
+    if (m_accessibilityReady || m_busAddress.isEmpty() || m_probing) {
         return;
     }
-    const QString busAddress = m_busAddress;
-    // Nothing waits on the probe's result — it reports back through a queued
-    // call — so it goes straight to the pool rather than through a QFuture.
-    QThreadPool::globalInstance()->start([this, busAddress]() {
-        // The `org.a11y.Bus` service is published by the client's own
-        // accessibility bridge, which starts with the application — so there is
-        // a window right after launch where the a11y bus socket exists but
-        // nothing answers on the session bus yet. A single short probe lands in
-        // that window and reports "not ready" for a session that will publish a
-        // moment later, so this retries until it answers rather than sampling
-        // once.
-        QElapsedTimer timer;
-        timer.start();
-        while (timer.elapsed() < 15000) {
-            if (Accessibility::awaitRegistry(busAddress, 1000)) {
-                QMetaObject::invokeMethod(
-                    this, [this]() { setAccessibilityReady(true); }, Qt::QueuedConnection);
-                return;
-            }
-            QThread::msleep(250);
-        }
+    m_probing = true;
+    auto* probe = new QFutureWatcher<bool>(this);
+    connect(probe, &QFutureWatcher<bool>::finished, this, [this, probe]() {
+        m_probing = false;
+        probe->deleteLater();
+        setAccessibilityReady(probe->result());
     });
+    probe->setFuture(QtConcurrent::run(
+        [address = m_busAddress]() { return !Accessibility::tree(address, nullptr).isEmpty(); }));
 }
 
 void Session::stop() {

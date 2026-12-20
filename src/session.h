@@ -85,6 +85,7 @@ class Session : public QObject {
     QString m_profileDir;
     QString m_probeDir;
     bool m_accessibilityReady = false;
+    bool m_probing = false;
 
     QProcess* m_process = nullptr;
     QProcess* m_dbus = nullptr;
