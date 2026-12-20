@@ -32,6 +32,7 @@ configurations, panels included. There is no browser and no terminal.
     lumen-cli click <name> <x> <y>        # a point in the session's frame
     lumen-cli type  <name> "<text>"
     lumen-cli frame <name> <out.png>      # the session's frame, as the human sees it
+    lumen-cli feedback                    # all pending notes, including ended sessions
     lumen-cli feedback <name>             # pending human notes
     lumen-cli feedback <name> --consume   # read and acknowledge them
     lumen-cli ack <name> --id <id>        # acknowledge one note
@@ -178,10 +179,14 @@ Feedback is non-blocking: check your inbox between steps and adjust.
     lumen-cli feedback <your-session-name>            # print pending notes
     lumen-cli feedback <your-session-name> --consume  # print and acknowledge them
 
-A note carries `id`, `comment`, `author`, `created_at` and a `screenshot`
+Run `lumen-cli feedback` without a name to check all sessions, including ended
+ones. Only a named session accepts `--consume`. Use the returned `session`
+and `id` with `lumen-cli ack <name> --id <id>` after acting on a note.
+
+A note carries `session`, `id`, `comment`, `author`, `created_at` and a `screenshot`
 boolean. The annotated PNG is fetched separately as base64:
 
-    lumen-cli feedback <name> --consume     # then note the id
+    lumen-cli feedback <name>             # then note the id
     # the image for note <id>:
     #   {"cmd":"note-image","name":"<name>","id":<id>}  → {"image":"<base64 png>"}
 

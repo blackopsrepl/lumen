@@ -49,6 +49,7 @@ class TestAgentFrame : public QObject {
     }
 
     void frame_writes_the_sessions_composited_frame();
+    void feedback_includes_ended_sessions();
     void windows_are_placed_by_pid_and_decorated_size();
     void agent_actions_are_streamed_as_activity_events();
 
@@ -293,6 +294,34 @@ void TestAgentFrame::agent_actions_are_streamed_as_activity_events() {
     }
 
     sessions.stopAll();
+}
+
+void TestAgentFrame::feedback_includes_ended_sessions() {
+    LumenCompositor compositor;
+    Config config;
+    SessionManager sessions(&config, &compositor);
+    FeedbackStore feedback(m_root.filePath("inbox.db"));
+    AgentServer server(&sessions, &feedback, &compositor);
+    const QString socket = m_root.filePath("inbox.sock");
+    QVERIFY(server.listen(socket));
+    const auto first = feedback.add("ended", "human", "first", {});
+    const auto second = feedback.add("other", "human", "second", {});
+    QByteArray out, err;
+    const auto notes = [&]() { return QJsonDocument::fromJson(out).object()["notes"].toArray(); };
+    QCOMPARE(runCli(socket, {"feedback"}, &out, &err), 0);
+    QCOMPARE(notes(), QJsonArray({first, second}));
+    QCOMPARE(runCli(socket, {"feedback", "--consume"}, &out, &err), 1);
+    QCOMPARE(runCli(socket, {"feedback", "other"}, &out, &err), 0);
+    QCOMPARE(notes(), QJsonArray({second}));
+    QCOMPARE(runCli(socket, {"ack", "ended", "--id", QString::number(first["id"].toInteger())},
+                    &out, &err),
+             0);
+    QCOMPARE(runCli(socket, {"feedback"}, &out, &err), 0);
+    QCOMPARE(notes(), QJsonArray({second}));
+    QCOMPARE(runCli(socket, {"feedback", "other", "--consume"}, &out, &err), 0);
+    QCOMPARE(notes(), QJsonArray({second}));
+    QCOMPARE(runCli(socket, {"feedback"}, &out, &err), 0);
+    QVERIFY(notes().isEmpty());
 }
 
 void TestAgentFrame::frame_writes_the_sessions_composited_frame() {

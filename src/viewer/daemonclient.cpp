@@ -100,18 +100,20 @@ void DaemonClient::handleResponse(const QJsonObject& response) {
     if (response.contains(QStringLiteral("notes"))) {
         // The reply to a feedback request; it belongs to the session that asked,
         // which may not be the one selected now.
-        const QString session = m_notesSession.isEmpty() ? m_activeName : m_notesSession;
-        m_notes.insert(session, response[QStringLiteral("notes")].toArray().toVariantList());
-        emit notesChanged(session);
+        const QString session = response[QStringLiteral("session")].toString(m_activeName);
+        const auto notes = response[QStringLiteral("notes")].toArray().toVariantList();
+        if (m_notes.value(session) != notes) {
+            m_notes.insert(session, notes);
+            emit notesChanged(session);
+        }
     }
     if (response.contains(QStringLiteral("note"))) {
         // A note the human just added is echoed back, so the panel can show it
         // without waiting a full poll interval.
         const QVariantMap note = response[QStringLiteral("note")].toObject().toVariantMap();
-        QVariantList notes = m_notes.value(m_activeName);
-        notes.append(note);
-        m_notes.insert(m_activeName, notes);
-        emit notesChanged(m_activeName);
+        const QString session = note.value(QStringLiteral("session")).toString();
+        m_notes[session].append(note);
+        emit notesChanged(session);
     }
 }
 
@@ -131,6 +133,7 @@ void DaemonClient::send(const QByteArray& request) {
 void DaemonClient::refresh() {
     send(QJsonDocument(QJsonObject{{QStringLiteral("cmd"), QStringLiteral("status")}})
              .toJson(QJsonDocument::Compact));
+    refreshNotes(m_activeName);
 }
 
 void DaemonClient::setActiveName(const QString& name) {
@@ -296,10 +299,8 @@ void DaemonClient::refreshNotes(const QString& session) {
     if (session.isEmpty()) {
         return;
     }
-    // The reply is matched to the session that asked, so the active session is
-    // tracked while the request is in flight.
-    m_notesSession = session;
     send(QJsonDocument(QJsonObject{{QStringLiteral("cmd"), QStringLiteral("feedback")},
+                                   {QStringLiteral("source"), QStringLiteral("viewer")},
                                    {QStringLiteral("name"), session},
                                    {QStringLiteral("consume"), false}})
              .toJson(QJsonDocument::Compact));

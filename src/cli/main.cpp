@@ -108,13 +108,14 @@ int main(int argc, char** argv) {
     parser.addPositionalArgument(
         QStringLiteral("command"),
         QStringLiteral("ensure|status|stop|accessibility|tree|click|type|frame|feedback|ack"));
-    parser.addPositionalArgument(QStringLiteral("name"), QStringLiteral("session name"));
+    parser.addPositionalArgument(QStringLiteral("name"),
+                                 QStringLiteral("session name; omit for all pending feedback"));
     parser.addPositionalArgument(QStringLiteral("argument"),
                                  QStringLiteral("command, text, output PNG, or reference"));
     QCommandLineOption ownerOption(QStringLiteral("owner"), QStringLiteral("agent label"),
                                    QStringLiteral("owner"));
     QCommandLineOption consumeOption(QStringLiteral("consume"),
-                                     QStringLiteral("acknowledge the notes after reading"));
+                                     QStringLiteral("acknowledge notes for a named session"));
     QCommandLineOption xOption(QStringLiteral("x"), QStringLiteral("x coordinate"),
                                QStringLiteral("x"));
     QCommandLineOption yOption(QStringLiteral("y"), QStringLiteral("y coordinate"),

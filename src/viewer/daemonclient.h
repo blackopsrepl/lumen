@@ -124,6 +124,4 @@ class DaemonClient : public QObject {
     QByteArray m_controlBuffer;
     /// Pending notes by session, so the panel can be driven from QML bindings.
     QHash<QString, QVariantList> m_notes;
-    /// The session a feedback request was made for.
-    QString m_notesSession;
 };

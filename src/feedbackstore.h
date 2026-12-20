@@ -24,7 +24,8 @@ class FeedbackStore : public QObject {
     Q_INVOKABLE QJsonObject add(const QString& session, const QString& author,
                                 const QString& comment, const QByteArray& screenshot);
 
-    /// A session's notes, newest last. `pendingOnly` limits to unread ones.
+    /// A session's notes, newest last. With pendingOnly, an empty session
+    /// includes pending notes from every session, even those that ended.
     Q_INVOKABLE QJsonArray list(const QString& session, bool pendingOnly) const;
 
     /// Return a session's pending notes and acknowledge them in one

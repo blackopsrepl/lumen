@@ -320,6 +320,13 @@ QJsonObject AgentServer::dispatch(const QJsonObject& request) {
     }
     if (command == QLatin1String("feedback")) {
         const bool consume = request[QStringLiteral("consume")].toBool();
+        if (consume && name.isEmpty()) {
+            response[QStringLiteral("error")] = QStringLiteral("--consume requires a session name");
+            return response;
+        }
+        if (human) {
+            response[QStringLiteral("session")] = name;
+        }
         response[QStringLiteral("notes")] =
             consume ? m_feedback->consume(name) : m_feedback->list(name, true);
         return response;

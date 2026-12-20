@@ -111,13 +111,14 @@ QJsonObject FeedbackStore::add(const QString& session, const QString& author,
 QJsonArray FeedbackStore::list(const QString& session, bool pendingOnly) const {
     QSqlQuery query(m_db);
     QString sql = QString::fromLatin1(kSelect);
-    if (pendingOnly) {
-        sql += QStringLiteral("WHERE session = ? AND status = 'pending' ORDER BY id");
+    if (pendingOnly && session.isEmpty()) {
+        query.prepare(sql + QStringLiteral("WHERE status = 'pending' ORDER BY id"));
     } else {
-        sql += QStringLiteral("WHERE session = ? ORDER BY id");
+        sql += pendingOnly ? QStringLiteral("WHERE session = ? AND status = 'pending' ORDER BY id")
+                           : QStringLiteral("WHERE session = ? ORDER BY id");
+        query.prepare(sql);
+        query.addBindValue(session);
     }
-    query.prepare(sql);
-    query.addBindValue(session);
     query.exec();
     QJsonArray notes;
     while (query.next()) {
@@ -127,6 +128,9 @@ QJsonArray FeedbackStore::list(const QString& session, bool pendingOnly) const {
 }
 
 QJsonArray FeedbackStore::consume(const QString& session) {
+    if (session.isEmpty()) {
+        return {};
+    }
     m_db.transaction();
     QJsonArray notes = list(session, true);
     if (!notes.isEmpty()) {

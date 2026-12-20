@@ -130,7 +130,9 @@ hold control, are never drawn — the overlay shows the agent, not you.
 Session profiles are ephemeral. Each session gets a private directory under
 `<data_dir>/run`, created mode `0700` and removed when the session ends — on
 stop, on a crash, and at the next start. The feedback database at
-`<data_dir>/feedback.db` persists.
+`<data_dir>/feedback.db` persists. Run `lumen-cli feedback` to see pending notes
+across all sessions, including stopped ones. Use `lumen-cli ack <name> --id <id>`
+with the returned session and note ID. `--consume` requires a session name.
 
 Upgrading:
 
