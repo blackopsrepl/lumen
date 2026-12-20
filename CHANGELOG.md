@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file. See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.21.0](https://github.com/blackopsrepl/lumen/compare/v0.20.1...v0.21.0) (2026-12-20)
+
+
+### Features
+
+* **packaging:** install a launcher entry and icon ([29d3ce0](https://github.com/blackopsrepl/lumen/commit/29d3ce05505b08f35672c75e2869d5820cdec9c1))
+
+
+### Bug Fixes
+
+* **daemon:** keep QtDBus connection teardown off the live path ([320aad5](https://github.com/blackopsrepl/lumen/commit/320aad5b8292a8d062831f3d4a73ad7b1017aab7))
+* **daemon:** limit readiness to one walk and retire callbacks with the session ([d3b2254](https://github.com/blackopsrepl/lumen/commit/d3b22547b286ad3005aa55a5a15c176540e69d16))
+* **daemon:** make session accessibility trees publish on every session ([091295e](https://github.com/blackopsrepl/lumen/commit/091295e3c744535d8c8bd3325508658f3a192324))
+* **feedback:** list pending notes across ended sessions and refresh the active viewer ([f5ff168](https://github.com/blackopsrepl/lumen/commit/f5ff168855cba13c1dd806e1cc5fe705c7698f2b)), closes [#3](https://github.com/blackopsrepl/lumen/issues/3)
+
+
 ## [0.20.1](https://github.com/blackopsrepl/lumen/compare/v0.20.0...v0.20.1) (2026-12-15)
 
 
